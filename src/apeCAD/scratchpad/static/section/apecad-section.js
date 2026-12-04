@@ -29,6 +29,7 @@ export const API_VERSION = 5; // 3 {version: 2} editing (C5-S4); 4 sync, chrome,
 export { API_FEATURES, EVENTS, httpTransport, LENGTH_UNITS, MAX_OVERLAY_PRIMITIVES, mockTransport, OSNAP_MODES, parseInput, parseOverlay, snapPoint2D, THEME_ROLES };
 // The dark roles, as a host's stylesheet would set them (`section.css` ships them too).
 export const DARK_THEME = Object.freeze(themeTokens(PALETTE_DARK, OVERLAY_TOKENS_DARK));
+const ONE_SHAPE = new Set(["rect", "circle"]); // with feature "modify", one shape ends the command
 const READ_ONLY = Object.freeze({ ok: false, status: 422, error: Object.freeze({ code: "READ_ONLY", message: "Editor is read-only" }) });
 
 export function create(container, opts = {}) {
@@ -94,7 +95,7 @@ export function create(container, opts = {}) {
 
   const view = createViewport(canvas);
   const layers = createLayers(() => scene); // feature "annotations": the Construction layer shown or hidden
-  const osnap = createOsnap({ view, scene: () => layers.shown(), params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), tracked: () => { followCursor(); redraw(); }, barR: () => feature?.barR() ?? null });
+  const osnap = createOsnap({ view, scene: () => layers.shown(), params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), tracked: () => { followCursor(); redraw(); }, barR: () => feature?.barR() ?? null, noFrom: () => feature?.freePoint() ?? false });
   osnap.set(createAids, params, params.ortho === true && opts.drafting?.ortho === true);
   const v2 = version === 2 ? createV2Tools({
     getScene: () => scene, params, selectedIds, applyOp: (op) => commit([op]),
@@ -355,8 +356,9 @@ export function create(container, opts = {}) {
   async function handlePointInput(pt, hit = null, typed = false) {
     if (readOnly) return;
     osnap.taken(); // a one-shot override is used up
-    const serial = promptSerial;
+    const serial = promptSerial, landed = landedSeq;
     if (!(feature && (await feature.point(pt)))) await gestures.pointInput(pt, hit, typed);
+    if (feature && ONE_SHAPE.has(activeTool) && landedSeq !== landed) { switchTool("select", "finished"); return; } // AutoCAD's RECTANG and CIRCLE end after one
     if (promptSerial === serial) showPrompt();
     else { drafting.setHint(toolHint(activeTool, gestureCount())); followCursor(); emitPrompt(); }
     redraw();

@@ -78,12 +78,51 @@ const ringOf = (r) => {
 const idOf = (o) => o?.entity_id ?? o?.id ?? null;
 const barCentre = (b, pts) => xy(b.centre_mm) ?? xy([b.x_mm, b.y_mm]) ?? (b.point_id != null ? pts.get(b.point_id) ?? null : null);
 
+// A closed ring moved inward by `d` mm, each edge on its parallel and each corner mitred (the
+// cover guide's own rule, `apeCAD.section.cover`): the seats of a bar of another size than the
+// guide was set for. Snap geometry only, never stored; null when it collapses.
+export function insetRing(ring, d) {
+  const n = ring.length;
+  if (n < 3) return null;
+  let area = 0;
+  ring.forEach((p, i) => (area += cross(p, ring[(i + 1) % n])));
+  const s = area >= 0 ? 1 : -1; // counter-clockwise: the inside is on the left
+  const lines = ring.map((a, i) => {
+    const u = unit(sub(ring[(i + 1) % n], a));
+    return u ? { p: add(a, mul([-u[1] * s, u[0] * s], d)), d: u } : null;
+  });
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const l0 = lines[(i + n - 1) % n], l1 = lines[i];
+    if (!l0 || !l1) return null;
+    const den = cross(l0.d, l1.d);
+    out.push(Math.abs(den) < 1e-9 ? l1.p : add(l0.p, mul(l0.d, cross(sub(l1.p, l0.p), l1.d) / den)));
+  }
+  let after = 0;
+  out.forEach((p, i) => (after += cross(p, out[(i + 1) % n])));
+  return Math.sign(after) === Math.sign(area) && Math.abs(after) < Math.abs(area) ? out : null;
+}
+
+// The bar-centre ring of guide `g` for a bar of `seat.barD` (and a tie of `seat.tieD`, else the
+// guide's): the guide's own ring when the sizes are its own, else its cover ring moved inward by
+// tie + bar / 2 (`cover + tie + bar / 2` from the face, as `SetCover` places it).
+function seatRing(g, seat) {
+  const own = ringOf(g.bar_centre_ring_mm);
+  if (!seat || !(seat.barD > 0)) return own;
+  const tie = seat.tieD > 0 ? seat.tieD : Number(g.tie_diameter_mm);
+  if (Math.abs(seat.barD - Number(g.bar_diameter_mm)) < 1e-9 && Math.abs(tie - Number(g.tie_diameter_mm)) < 1e-9) return own;
+  const cover = ringOf(g.cover_ring_mm);
+  return cover && Number.isFinite(tie) ? insetRing(cover, tie + seat.barD / 2) ?? own : own;
+}
+
 // The snappable geometry of a client scene, plus construction lines `{through, angle}` (degrees;
 // the scene's own, feature "annotations", come through `osnap-session.js`) and its dimensions:
 // {segs [{a, b, ref}], circles [{c, r, ref}], lines [{p, d, ref}], ends [pt], endRefs, bars
 // [{c, r, ref}], guides [{ring, ref}], hoops [{corners, tie, ref}]}. A `ref` names what a snap
-// came from: {kind, id, edge_index} (a face's boundary edge carries its index).
-export function geometryOf(scene, xlines = []) {
+// came from: {kind, id, edge_index} (a face's boundary edge carries its index). `seat`
+// ({barD, tieD} mm, or null): the size of a bar being placed; a cover guide's bar-centre ring is
+// then that bar's (`seatRing`).
+export function geometryOf(scene, xlines = [], seat = null) {
   const geo = { segs: [], circles: [], lines: [], ends: [], endRefs: [], bars: [], guides: [], hoops: [] };
   for (const x of xlines) {
     const a = (Number(x.angle) * Math.PI) / 180, p = xy(x.through);
@@ -145,7 +184,7 @@ export function geometryOf(scene, xlines = []) {
   }
   for (const g of list(scene, "cover_guides")) {
     const ref = { kind: "cover", id: g.face_id ?? g.target_id ?? null };
-    for (const r of [ringOf(g.cover_ring_mm), ringOf(g.bar_centre_ring_mm)]) {
+    for (const r of [ringOf(g.cover_ring_mm), seatRing(g, seat)]) {
       ring(r, ref);
       if (r) geo.guides.push({ ring: r, ref });
     }
@@ -239,12 +278,14 @@ const RANK = { hoopcorner: 0, endpoint: 0, midpoint: 0, center: 0, quadrant: 0, 
 // The object snap at `cursor` (mm) within `aperture` px at `scale` px/mm, among `modes`: a point
 // snap first, then a leg seat, a cover guide's edge or perpendicular (from `from`), then nearest;
 // the nearest to the cursor within each rank. `barR`: the radius of a bar being placed (the hoop
-// seats are offered only then). Returns {point, mode, refs} or null.
-export function findSnap(geo, cursor, scale, modes, from = null, aperture = 10, barR = null) {
+// seats are offered only then). `sticky`: a seat is being picked (a bar placed, a hoop or
+// crosstie by points); a cover guide's corner then captures the cursor from twice the aperture,
+// ahead of a point on its edges. Returns {point, mode, refs} or null.
+export function findSnap(geo, cursor, scale, modes, from = null, aperture = 10, barR = null, sticky = false) {
   const tol = aperture / Math.max(scale, 1e-9);
   let best = null;
-  const offer = (point, mode, d = dist(point, cursor), refs = [], rank = RANK[mode]) => {
-    if (!modes.has(mode) || d > tol) return;
+  const offer = (point, mode, d = dist(point, cursor), refs = [], rank = RANK[mode], cap = tol) => {
+    if (!modes.has(mode) || d > cap) return;
     if (best === null || rank < best.rank || (rank === best.rank && d < best.d - 1e-12)) best = { point: [point[0], point[1]], mode, d, rank, refs };
   };
   if (barR !== null && barR > 0 && (modes.has("hoopcorner") || modes.has("hoopleg"))) {
@@ -267,7 +308,7 @@ export function findSnap(geo, cursor, scale, modes, from = null, aperture = 10, 
   if (modes.has("cover")) {
     for (const g of geo.guides ?? []) {
       g.ring.forEach((v, i) => {
-        offer(v, "cover", undefined, refsOf(g));
+        offer(v, "cover", undefined, refsOf(g), undefined, sticky ? 2 * tol : tol);
         offer(closestOnSeg(cursor, { a: v, b: g.ring[(i + 1) % g.ring.length] }).point, "cover", undefined, refsOf(g), 1);
       });
     }
@@ -366,7 +407,7 @@ export function trackSnap(cursor, acquired, angles, scale, polar = null, tolPx =
 // --- the point a cursor means ---------------------------------------------------------------------
 
 // `i`: {cursor, scale, geo, osnap (running snap on), modes (a Set), override (a one-shot mode or
-// null), barR?, from (the previous point or null), grid (the step when snap to grid is on, else
+// null), barR?, sticky? (`findSnap`), from (the previous point or null), grid (the step when snap to grid is on, else
 // null), ortho, polar (the increment when on, else null), track (acquired points or null),
 // aperture?}. AutoCAD's order: an override, the running object snap, then object snap tracking
 // and polar, then the grid, then ortho, else the cursor itself. `rejected`: an override that
@@ -374,11 +415,11 @@ export function trackSnap(cursor, acquired, angles, scale, polar = null, tolPx =
 export function resolvePoint(i) {
   const none = { point: i.cursor, snap: null, guides: [], polar: null, rejected: null };
   if (i.override !== null) {
-    const s = findSnap(i.geo, i.cursor, i.scale, new Set([i.override]), i.from, i.aperture ?? 14, i.barR ?? null);
+    const s = findSnap(i.geo, i.cursor, i.scale, new Set([i.override]), i.from, i.aperture ?? 14, i.barR ?? null, i.sticky === true);
     return s ? { ...none, point: s.point, snap: s } : { ...none, rejected: i.override };
   }
   if (i.osnap) {
-    const s = findSnap(i.geo, i.cursor, i.scale, i.modes, i.from, i.aperture ?? 10, i.barR ?? null);
+    const s = findSnap(i.geo, i.cursor, i.scale, i.modes, i.from, i.aperture ?? 10, i.barR ?? null, i.sticky === true);
     if (s) return { ...none, point: s.point, snap: s };
   }
   if (i.track !== null && i.track.length > 0) {

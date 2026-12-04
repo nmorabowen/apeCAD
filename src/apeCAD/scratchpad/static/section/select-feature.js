@@ -54,6 +54,8 @@ export function createSelectFeature(ctx) {
       if (g?.what === "bar") return (Number(ctx.scene().bars?.find((b) => Number(b.entity_id ?? b.id) === g.owner.id)?.diameter_mm) || 16) / 2;
       return null;
     },
+    // A dimension line's location is a free point: no perpendicular, polar or ortho from the origins.
+    freePoint: () => mine() && ann.placing(),
     point: (pt) => (mine() ? ann.point(pt) : modify.point(pt)),
     typed: (raw) => (mine() ? ann.typed(raw) : modify.typed(raw)),
     finish: () => (mine() ? ann.finish() : modify.finish()),

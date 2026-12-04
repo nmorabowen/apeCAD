@@ -221,3 +221,29 @@ The client side of [ADR 0044](0044-annotations-as-document-entities.md).
 
 Tests: `tests/js/section-annotate.test.mjs`, `tests/js/section-osnap.test.mjs` (the snapped
 construction-line case now reads the scene).
+
+## Errata 4 — seats at the bar's size, one-shape commands, a free dimension location (Proposed (prototype), 2026-12-04)
+
+Fixes from the API 5 engineer drive (apeSection `desktop/tools/engineer-drive.mjs`). Additive:
+without `selection: true` and an `osnap` drafting key nothing changes, and API 4 is untouched.
+
+1. **A bar's seat on a cover guide is at the bar's own size.** While a bar is being placed (Bar,
+   Bar row, a hoop or crosstie by points), the guide's bar-centre ring is the one for that bar:
+   the guide's own ring when the sizes match, else its cover ring moved inward by
+   `tie + bar / 2` with mitred corners (`osnap.js::insetRing`, the rule `SetCover` uses; the tie
+   is the hoop's for a hoop or crosstie, else the guide's). Snap geometry only: the guide and
+   the document are unchanged. Before, Ø20 bars drawn hoop-first on a guide set for Ø16 sat
+   58 mm in, leaving 38 mm of cover.
+2. **A guide's corner is sticky for a seat pick.** For the same tools a cover guide's corner
+   captures the cursor from twice the aperture, ahead of a point on its edges; a hoop corner
+   seat still wins a tie. Before, a click about 6 mm from a corner took the nearest point on the
+   edge and skewed the hoop.
+3. **Rectangle and Circle end after one shape** with feature `modify`, as AutoCAD's RECTANG and
+   CIRCLE do (`command` event `phase: "end"`, `ended: "finished"`). Without the feature the
+   tool stays armed, as in API 4.
+4. **A dimension's location is a free point.** At "Dimension line location" no perpendicular,
+   polar, tracking ray or ortho is taken from the extension line origins; object snaps and the
+   grid still apply. Before, hovering a construction line pulled the location onto the
+   perpendicular foot from the second origin.
+
+Tests: `tests/js/section-seats.test.mjs`.

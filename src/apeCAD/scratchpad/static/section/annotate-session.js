@@ -200,5 +200,5 @@ export function createAnnotate(ctx) {
     return null;
   }
 
-  return { owns: isAnnotate, start, reset: () => { step = null; mode = null; target = null; circle = null; }, prompt, point, typed, finish, preview, dimText: (d) => dimText(d, u()) };
+  return { owns: isAnnotate, start, placing: () => step === "at", reset: () => { step = null; mode = null; target = null; circle = null; }, prompt, point, typed, finish, preview, dimText: (d) => dimText(d, u()) };
 }

@@ -15,6 +15,8 @@ export const AID_KEYS = Object.freeze(["osnap", "polar", "otrack"]);
 // AutoCAD's keys: F3 running object snap, F10 polar tracking, F11 object snap tracking.
 export const AID_F_KEYS = Object.freeze({ F3: "osnap", F10: "polar", F11: "otrack" });
 export const ACQUIRE_MS = 450;
+// The tools whose point is a bar's seat: a cover guide's corner holds the cursor, at the bar's size.
+const SEATING = new Set(["bar", "bar-row", "hoop", "crosstie"]);
 const MAX_ACQUIRED = 7;
 
 const show = (value) => {
@@ -57,15 +59,22 @@ export function aidsPatch(value, where = "drafting") {
   return out;
 }
 
-// ctx: {view, scene(), params, tool(), pts(), unit, tell(text, level, code), redraw()}.
+// ctx: {view, scene(), params, tool(), pts(), unit, tell(text, level, code), redraw(), barR(), noFrom()}.
 export function createOsnap(ctx) {
   const aids = { osnap: { on: true, modes: [...DEFAULT_OSNAP_MODES] }, polar: { on: false, incrementDeg: 45 }, otrack: false };
   let on = false, override = null, acquired = [], held = null, pending = null, asked = null, cache = null, last = null;
 
   // The scene's construction lines are snapped to (feature "annotations": document entities).
-  const geometry = () => {
-    const scene = ctx.scene();
-    if (!cache || cache.scene !== scene) cache = { scene, geo: geometryOf(scene, snapLines(scene)) };
+  // A bar being placed (Bar, Bar row, a hoop or crosstie by points) seats on the cover guide at
+  // its own size, with the hoop's tie for a hoop or crosstie (`osnap.js::seatRing`).
+  const seatOf = (tool) => {
+    if (!SEATING.has(tool)) return null;
+    const p = ctx.params;
+    return { barD: barDiameterMm(p.designation), tieD: tool === "hoop" || tool === "crosstie" ? barDiameterMm(p.hoop_designation) : null };
+  };
+  const geometry = (tool = null) => {
+    const scene = ctx.scene(), seat = seatOf(tool), key = seat ? `${seat.barD}/${seat.tieD}` : "";
+    if (!cache || cache.scene !== scene || cache.key !== key) cache = { scene, key, geo: geometryOf(scene, snapLines(scene), seat) };
     return cache.geo;
   };
   const stopAcquire = () => { if (pending) clearTimeout(pending.timer); pending = null; };
@@ -91,13 +100,13 @@ export function createOsnap(ctx) {
       const fs = view.worldToScreen(pts[0]);
       if (Math.hypot(fs[0] - sp[0], fs[1] - sp[1]) <= SNAP_PX) return (last = { point: pts[0].slice(), raw, snapped: true, kind: "vertex", closes: true, id: null, target_id: null, edge_index: null, mode: null, refs: [], guides: [], polar: null, rejected: null, asking });
     }
-    const from = asked ? asked.from : n ? pts[n - 1] : null;
+    const from = asked ? asked.from : n && !ctx.noFrom?.() ? pts[n - 1] : null; // noFrom: a free point (a dimension line's location)
     const barR = asked ? asked.barR : ctx.barR?.() ?? (tool === "bar" || tool === "bar-row" ? barDiameterMm(params.designation) / 2 : null); // ctx.barR: a bar being stretched
     const grid = params.gridSnap ? params.gridStepMm : null;
     const r = resolvePoint({
-      cursor: raw, scale: view.scale, geo: geometry(), osnap: asking && aids.osnap.on, modes: new Set(aids.osnap.modes),
+      cursor: raw, scale: view.scale, geo: geometry(asked ? null : tool), osnap: asking && aids.osnap.on, modes: new Set(aids.osnap.modes), sticky: !asked && SEATING.has(tool),
       override: asking ? override : null, barR: asking ? barR : null, from: asking ? from : null, grid,
-      ortho: asking && params.ortho && (asked ? from !== null : takesOrtho(tool, n)),
+      ortho: asking && params.ortho && from !== null && (asked ? true : takesOrtho(tool, n)),
       polar: asking && aids.polar.on ? aids.polar.incrementDeg : null, track: asking && aids.otrack ? acquired.map((a) => a.point) : null,
     });
     const refs = r.snap?.refs ?? [], bar = refs.find((x) => x.kind === "bar"), face = refs.find((x) => x.kind === "face" || x.kind === "cover");
