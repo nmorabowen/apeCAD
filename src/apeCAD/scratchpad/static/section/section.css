@@ -100,23 +100,81 @@
   line-height: 1.35;
 }
 
+/* The bottom bar, AutoCAD's way (#438): the prompt on its own line, the command line and the
+   counts under it, then the status row (finish/cancel hint, x,y readout, grid step, toggles). */
 .apecad-section-bottom {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 5px 8px;
   background: #efede8;
   border-top: 1px solid #d8d5cd;
 }
 
 .apecad-section-prompt {
+  flex: 1 1 100%;
   font-weight: 600;
   color: #2f74ad;
   min-width: 90px;
 }
 
-.apecad-section-cmd {
+.apecad-section-drafting {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: #525860;
+  font-size: 11px;
+}
+
+.apecad-section-hint {
   flex: 1 1 auto;
+}
+
+.apecad-section-readout {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  white-space: nowrap;
+  min-width: 190px;
+}
+
+.apecad-section-grid-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.apecad-section-grid-step {
+  width: 56px;
+  padding: 2px 4px;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 11px;
+  border: 1px solid #c9c5bc;
+  border-radius: 3px;
+}
+
+.apecad-section-toggle {
+  appearance: none;
+  background: #ffffff;
+  color: #525860;
+  border: 1px solid #c9c5bc;
+  border-radius: 3px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.apecad-section-toggle.active {
+  background: #2f74ad;
+  color: #ffffff;
+  border-color: #245c8a;
+}
+
+.apecad-section-cmd {
+  flex: 1 1 240px;
   padding: 4px 6px;
   font-family: "Cascadia Mono", "Consolas", monospace;
   font-size: 12px;

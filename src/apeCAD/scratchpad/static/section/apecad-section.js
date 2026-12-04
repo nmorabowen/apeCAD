@@ -4,11 +4,16 @@
 
 import { createViewport, hitTestSection, renderSectionCanvas } from "./canvas2d.js";
 import { displayList, entityTitle } from "./display2d.js";
+import { chromeOptions, el, getDoc } from "./dom-kit.js";
+import {
+  checkDraftingParam, closesOnFirst, commandKey, createDraftingBar, DRAFTING_DEFAULTS, ghostFor, isMultiPoint,
+  keepFocusOnPress, minPoints, orthoPoint, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
+} from "./drafting.js";
 import { paintCentroid, parseGlyphs } from "./glyphs.js";
-import { parseInput, snapPoint2D } from "./input-parse.js";
+import { parseInput, SNAP_PX, snapPoint2D } from "./input-parse.js";
 import { createOverlayController, MAX_OVERLAY_PRIMITIVES, parseOverlay } from "./overlay.js";
 import { createV2Tools, editVersion, followWithDraft, refusalText, TOOLS_V2 } from "./tools-v2.js";
-import { barDiameterMm, buildDraftFromScene, httpTransport, mockTransport, normalizeScene, v1DraftOrNull } from "./transport.js";
+import { buildDraftFromScene, httpTransport, mockTransport, normalizeScene, v1DraftOrNull } from "./transport.js";
 
 export const API_VERSION = 4; // 3 adds {version: 2} editing (C5-S4); 4 sync, chrome, setGlyphs (C8a)
 export { httpTransport, MAX_OVERLAY_PRIMITIVES, mockTransport, parseInput, parseOverlay, snapPoint2D };
@@ -19,65 +24,6 @@ const TOOLS = [
   ["bar", "Bar"], ["bar-row", "Bar row"], ["bars-edge", "Edge bars"],
   ["hoop", "Hoop"], ["crosstie", "Crosstie"], ["delete", "Delete"],
 ];
-
-function makeMockElement(tag) {
-  const listeners = new Map();
-  const children = [];
-  const classSet = new Set();
-  const el = {
-    tagName: String(tag).toUpperCase(), className: "", textContent: "", value: "",
-    type: "", placeholder: "", disabled: false, tabIndex: -1,
-    width: 800, height: 600, clientWidth: 800, clientHeight: 600, style: {}, dataset: {}, children,
-    classList: {
-      add: (...c) => c.forEach((x) => classSet.add(x)),
-      remove: (...c) => c.forEach((x) => classSet.delete(x)),
-      toggle: (c, f) => (f === undefined ? (classSet.has(c) ? classSet.delete(c) : classSet.add(c)) : f ? classSet.add(c) : classSet.delete(c)),
-      contains: (c) => classSet.has(c),
-    },
-    appendChild(child) { children.push(child); return child; },
-    replaceChildren(...next) { children.length = 0; children.push(...next); },
-    remove() {},
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, []);
-      listeners.get(type).push(fn);
-    },
-    removeEventListener(type, fn) {
-      const arr = listeners.get(type);
-      if (arr) { const i = arr.indexOf(fn); if (i >= 0) arr.splice(i, 1); }
-    },
-    dispatchEvent(evt) { for (const fn of (listeners.get(evt?.type) || []).slice()) fn(evt); },
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: el.clientWidth || 800, height: el.clientHeight || 600 }),
-    getContext: () => ({
-      save() {}, restore() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
-      arc() {}, fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, setLineDash() {},
-    }),
-  };
-  return el;
-}
-
-function getDoc(container) {
-  if (container?.ownerDocument && typeof container.ownerDocument.createElement === "function") return container.ownerDocument;
-  if (typeof globalThis.document !== "undefined" && typeof globalThis.document.createElement === "function") return globalThis.document;
-  return { createElement: (tag) => makeMockElement(tag) };
-}
-
-function el(doc, tag, className = "", text = "") {
-  const node = doc.createElement(tag);
-  if (className) node.className = className;
-  if (text) node.textContent = text;
-  return node;
-}
-
-// API 4: `chrome` hides the client's own toolbar or sidebar, so a host can embed the canvas.
-function chromeOptions(chrome) {
-  if (chrome == null) return { toolbar: true, sidebar: true };
-  if (typeof chrome !== "object" || Array.isArray(chrome)) throw new Error(`APECADSection.create: chrome ${JSON.stringify(chrome)} is not supported, expected {toolbar?, sidebar?}`);
-  for (const [key, value] of Object.entries(chrome)) {
-    if (key !== "toolbar" && key !== "sidebar") throw new Error(`APECADSection.create: unknown chrome option "${key}", expected toolbar or sidebar`);
-    if (typeof value !== "boolean") throw new Error(`APECADSection.create: chrome.${key} must be true or false, not ${JSON.stringify(value)}`);
-  }
-  return { toolbar: chrome.toolbar !== false, sidebar: chrome.sidebar !== false };
-}
 
 export function create(container, opts = {}) {
   if (!container || typeof container !== "object") {
@@ -107,13 +53,15 @@ export function create(container, opts = {}) {
   let landedSeq = 0; // v2: +1 each time a change is known to have landed (an ok apply/undo/redo/load/seed)
   let docRevision = 0; // the transport's `revision` when it sends one, else a count of edits; never lowered
   let glyphs = { centroid_mm: null }, syncTicket = 0, syncShown = 0;
+  let pendingThickness = false, promptSerial = 0, cursorSp = null; // #438: `t` asked; prompt writes; last cursor (px)
 
   const params = {
     b_mm: 400, h_mm: 600, thickness_mm: 250, cover_mm: 25, tie_diameter_mm: 10, bar_diameter_mm: 16,
     material: "concrete", designation: "Ø16", hoop_designation: "Ø10", spacing_mm: 150, count: 4,
-    hooks: "135", crosstie_hooks: "135-135", gridStepMm: 50, gridSnap: true,
+    hooks: "135", crosstie_hooks: "135-135", ...DRAFTING_DEFAULTS,
     ...(opts.params || {}),
   };
+  for (const [key, value] of Object.entries(params)) checkDraftingParam(key, value);
 
   if (container.tabIndex === undefined || container.tabIndex < 0) container.tabIndex = 0;
 
@@ -129,7 +77,7 @@ export function create(container, opts = {}) {
   const promptLabel = el(doc, "span", "apecad-section-prompt", "Ready");
   const cmdInput = el(doc, "input", "apecad-section-cmd");
   cmdInput.type = "text";
-  cmdInput.placeholder = "x,y  @dx,dy  @r<deg  t 250  c  u";
+  cmdInput.placeholder = "x,y (mm)  @dx,dy  @r<deg  500 (mm)  t 250 (mm)  c  u";
   if (readOnly) cmdInput.disabled = true;
   const statusLabel = el(doc, "span", "apecad-section-status", "0 bars");
 
@@ -139,6 +87,7 @@ export function create(container, opts = {}) {
     btn.type = "button";
     Object.assign(btn.dataset, data);
     btn.addEventListener("click", onClick);
+    keepFocusOnPress(btn, doc, container); // Enter and Space go on drawing (#438 review)
     toolbar.appendChild(btn);
     return btn;
   };
@@ -158,6 +107,9 @@ export function create(container, opts = {}) {
   bottomBar.appendChild(promptLabel);
   bottomBar.appendChild(cmdInput);
   bottomBar.appendChild(statusLabel);
+  const say = (text) => { promptSerial += 1; promptLabel.textContent = text; };
+  const drafting = createDraftingBar({ doc, el, params, setParam, say, readOnly, home: container });
+  bottomBar.appendChild(drafting.node); // the status row: hint, x,y readout, grid step, toggles
   if (chrome.toolbar) root.appendChild(toolbar);
   root.appendChild(stage);
   root.appendChild(bottomBar);
@@ -170,7 +122,7 @@ export function create(container, opts = {}) {
     getScene: () => scene, params, selectedIds, applyOp,
     gesture: () => gesturePts,
     clearGesture: () => { gesturePts = []; ghostState = null; },
-    prompt: (text) => { promptLabel.textContent = text; },
+    prompt: say,
     hitAt: (pt) => hitTestSection(view.worldToScreen(pt), view, scene),
   }) : null;
   const overlay = createOverlayController({
@@ -201,7 +153,7 @@ export function create(container, opts = {}) {
     if (disposed) return;
     const centroid = glyphs.centroid_mm;
     renderSectionCanvas(canvas, view, {
-      scene, selectedIds, snap: snapState, ghost: ghostState, gridOn: true, gridStepMm: params.gridStepMm,
+      scene, selectedIds, snap: snapState, ghost: ghostState, gridOn: params.gridOn, gridStepMm: params.gridStepMm,
       drawOverlay: overlay.active ? (ctx, v) => overlay.paint(ctx, v, "field") : null,
       drawMarkers: overlay.active ? (ctx, v) => overlay.paint(ctx, v, "markers") : null, // over the ink (C8b)
       drawGlyphs: centroid ? (ctx, v) => paintCentroid(ctx, v, centroid) : null, // over the section ink (C8b)
@@ -212,7 +164,7 @@ export function create(container, opts = {}) {
 
   function syncResponse(res, emitChange, edits = emitChange) {
     if (!res || !res.ok) {
-      promptLabel.textContent = version === 2 ? refusalText(res) : res?.error?.message || "Operation refused";
+      say(version === 2 ? refusalText(res) : res?.error?.message || "Operation refused");
       return res;
     }
     // API 4: the revision is monotonic. An older reply (a late apply, a late sync) is not painted
@@ -240,7 +192,7 @@ export function create(container, opts = {}) {
   function syncChange(res, emitChange, edits = emitChange) {
     if (res?.stale) return res; // a newer change owns the screen and the draft
     const out = syncResponse(res, emitChange, edits);
-    if (out?.draft_refusal && !out.stale) promptLabel.textContent = refusalText({ error: out.draft_refusal });
+    if (out?.draft_refusal && !out.stale) say(refusalText({ error: out.draft_refusal }));
     return out;
   }
 
@@ -273,6 +225,7 @@ export function create(container, opts = {}) {
     if (gesturePts.length > 0) {
       gesturePts.pop();
       updateGhost(gesturePts[gesturePts.length - 1] || null);
+      showPrompt();
       redraw();
       return { ok: true, status: 200, gesture_undo: true };
     }
@@ -321,39 +274,43 @@ export function create(container, opts = {}) {
     gestureBarIds = [];
     ghostState = null;
     v2?.reset();
+    pendingThickness = false;
     for (const [id, btn] of toolButtons.entries()) btn.classList.toggle("active", id === activeTool);
-    promptLabel.textContent = `Tool: ${activeTool}`;
+    showPrompt();
     redraw();
   }
 
-  function setParam(key, value) { params[key] = value; redraw(); }
+  // #438: the step prompt (a refusal stays until the next step), and the finish/cancel hint.
+  const gestureCount = () => (activeTool === "hoop" || activeTool === "crosstie" ? gestureBarIds.length : gesturePts.length);
+  function showPrompt() {
+    say(toolPrompt(activeTool, gestureCount(), params));
+    drafting.setHint(toolHint(activeTool, gestureCount()));
+    followCursor();
+  }
+
+  // #438 review: the readout, the ghost and the typed-distance direction follow a param or a
+  // gesture change at the last cursor position, not only the next mouse move.
+  function followCursor() {
+    if (!cursorSp || panDrag) return;
+    snapState = pointAt(cursorSp);
+    drafting.setReadout(snapState.point);
+    updateGhost(snapState.point);
+  }
+
+  function setParam(key, value) {
+    checkDraftingParam(key, value);
+    params[key] = value;
+    drafting.refresh();
+    followCursor();
+    redraw();
+  }
   function fitView() { view.fit(scene); redraw(); }
   function resize() { view.resize(); redraw(); }
 
   function updateGhost(cursorWorld) {
     if (!cursorWorld) { ghostState = null; return; }
     const v2Ghost = v2?.ghost(activeTool, cursorWorld);
-    if (v2Ghost !== undefined) { ghostState = v2Ghost; return; }
-    if (activeTool === "rect" && gesturePts.length === 1) {
-      const [x0, y0] = gesturePts[0], [x1, y1] = cursorWorld;
-      ghostState = { ring: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
-    } else if ((activeTool === "polygon" || activeTool === "opening") && gesturePts.length >= 1) {
-      ghostState = { ring: [...gesturePts, cursorWorld] };
-    } else if ((activeTool === "wall-chain" || activeTool === "wall-leg") && gesturePts.length >= 1) {
-      ghostState = { polyline: [...gesturePts, cursorWorld] };
-    } else if (activeTool === "bar") {
-      ghostState = { bars: [{ centre: cursorWorld, diameter_mm: barDiameterMm(params.designation) }] };
-    } else if (activeTool === "bar-row" && gesturePts.length === 1) {
-      const [x0, y0] = gesturePts[0], [x1, y1] = cursorWorld;
-      const n = Math.max(2, Number(params.count || 4)), d = barDiameterMm(params.designation), bars = [];
-      for (let i = 0; i < n; i++) {
-        const t = i / (n - 1);
-        bars.push({ centre: [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t], diameter_mm: d });
-      }
-      ghostState = { polyline: [[x0, y0], [x1, y1]], bars };
-    } else {
-      ghostState = null;
-    }
+    ghostState = v2Ghost !== undefined ? v2Ghost : ghostFor(activeTool, gesturePts, cursorWorld, params);
   }
 
   async function commitPolygonOrChain() {
@@ -380,8 +337,17 @@ export function create(container, opts = {}) {
     }
   }
 
+  // A point, then the next step's prompt; a message the step posted (a refusal) stays instead.
   async function handlePointInput(pt, hit = null, typed = false) {
     if (readOnly) return;
+    const serial = promptSerial;
+    await pointInput(pt, hit, typed);
+    if (promptSerial === serial) showPrompt();
+    else { drafting.setHint(toolHint(activeTool, gestureCount())); followCursor(); }
+    redraw();
+  }
+
+  async function pointInput(pt, hit, typed) {
     if (v2 && (await v2.point(activeTool, pt, typed ? v2.hitAt(pt) : hit))) { redraw(); return; }
     if (activeTool === "select") {
       selectedIds.clear();
@@ -468,21 +434,42 @@ export function create(container, opts = {}) {
     return [(evt.clientX ?? evt.offsetX ?? 0) - rect.left, (evt.clientY ?? evt.offsetY ?? 0) - rect.top];
   }
 
+  // #438: the point a cursor at `sp` gives. A multi-point tool's first point within the snap
+  // aperture closes (`closes`); else the snap, then ortho on a grid or raw point (an object snap
+  // wins over ortho, as in AutoCAD).
+  function pointAt(sp) {
+    const n = gesturePts.length, first = gesturePts[0];
+    if (first && closesOnFirst(activeTool, n)) {
+      const fs = view.worldToScreen(first);
+      if (Math.hypot(fs[0] - sp[0], fs[1] - sp[1]) <= SNAP_PX) return { point: first.slice(), snapped: true, kind: "vertex", closes: true, id: null, target_id: null, edge_index: null };
+    }
+    const snap = snapPoint2D(sp, view.screenToWorld(sp), view, scene, { gridStepMm: params.gridStepMm, gridSnap: params.gridSnap });
+    if (!params.ortho || !takesOrtho(activeTool, n) || (snap.snapped && snap.kind !== "grid")) return snap;
+    return { ...snap, point: orthoPoint(gesturePts[n - 1], snap.point), ortho: true };
+  }
+
   const onMouseMove = (evt) => {
     const sp = canvasCoords(evt);
     if (panDrag) { view.panBy(sp[0] - panDrag[0], sp[1] - panDrag[1]); panDrag = sp; redraw(); return; }
-    const wp = view.screenToWorld(sp);
-    snapState = snapPoint2D(sp, wp, view, scene, { gridStepMm: params.gridStepMm, gridSnap: params.gridSnap });
-    updateGhost(snapState.point);
+    cursorSp = sp;
+    followCursor();
     redraw();
   };
 
   const onMouseDown = (evt) => {
     if (evt.button === 1 || (evt.button === 0 && evt.altKey)) { panDrag = canvasCoords(evt); return; }
     if (evt.button !== 0) return;
-    const sp = canvasCoords(evt), wp = view.screenToWorld(sp);
-    snapState = snapPoint2D(sp, wp, view, scene, { gridStepMm: params.gridStepMm, gridSnap: params.gridSnap });
+    // The second press of a double-click finishes a multi-point tool; the first placed the point.
+    if ((evt.detail ?? 1) >= 2 && isMultiPoint(activeTool)) { if (gestureCount() > 0) void finish(); return; }
+    const sp = (cursorSp = canvasCoords(evt));
+    snapState = pointAt(sp);
+    if (snapState.closes) { void finish(); return; }
     void handlePointInput(snapState.point, hitTestSection(sp, view, scene));
+  };
+
+  const onContextMenu = (evt) => { // right-click finishes, like Enter; no browser menu on the canvas
+    if (typeof evt.preventDefault === "function") evt.preventDefault();
+    void finish();
   };
 
   const onMouseUp = () => { panDrag = null; };
@@ -492,48 +479,75 @@ export function create(container, opts = {}) {
     redraw();
   };
 
-  const onKeyDown = (evt) => {
-    if (disposed) return;
-    const key = evt.key || "";
-    if ((evt.ctrlKey || evt.metaKey) && key.toLowerCase() === "z") {
-      if (typeof evt.preventDefault === "function") evt.preventDefault();
-      if (evt.shiftKey) void redo(); else void undo();
-    } else if ((evt.ctrlKey || evt.metaKey) && key.toLowerCase() === "y") {
-      if (typeof evt.preventDefault === "function") evt.preventDefault();
-      void redo();
-    } else if (key === "Escape") {
-      gesturePts = []; gestureBarIds = []; ghostState = null; v2?.reset(); redraw();
-    } else if (key === "Enter" && evt.target !== cmdInput) {
-      void commitPolygonOrChain();
-    } else if ((key === "Delete" || key === "Backspace") && evt.target !== cmdInput && !readOnly) {
-      const ids = v2 ? v2.deletionIds() : Array.from(selectedIds);
-      if (ids.length) { v2?.select(null); selectedIds.clear(); void applyOp({ op: "Delete", entity_ids: ids }); }
-    }
-  };
+  async function commitAndPrompt() {
+    const serial = promptSerial;
+    await commitPolygonOrChain();
+    if (promptSerial === serial) showPrompt();
+    else drafting.setHint(toolHint(activeTool, gestureCount()));
+    redraw();
+  }
 
-  const onCmdKeyDown = (evt) => {
-    if (evt.key !== "Enter") return;
-    const raw = cmdInput.value;
-    cmdInput.value = "";
-    const parsed = parseInput(raw, gesturePts[gesturePts.length - 1] || null, null);
-    if (parsed.kind === "command") {
-      if (parsed.command === "close") void commitPolygonOrChain();
-      else if (parsed.command === "undo") void undo();
-    } else if (parsed.kind === "thickness") {
-      params.thickness_mm = parsed.thickness_mm;
-      promptLabel.textContent = `Thickness = ${parsed.thickness_mm} mm`;
-      redraw();
-    } else if (parsed.kind === "point") {
-      void handlePointInput(parsed.point, null, true);
-    } else if (parsed.kind === "error") {
-      promptLabel.textContent = parsed.message;
+  // Enter, Space, right-click: a multi-point shape in progress is finished (or refused by name
+  // while it has too few points); otherwise the tool ends and Select is active again.
+  async function finish() {
+    if (readOnly || activeTool === "select") return;
+    const n = gestureCount(), need = minPoints(activeTool);
+    if (!isMultiPoint(activeTool) || n === 0) { setTool("select"); return; }
+    if (n < need) {
+      say(`${toolName(activeTool)}: needs at least ${need} ${activeTool === "hoop" ? "bars" : "points"}, ${n} so far · Esc cancels`);
+      return;
     }
+    await commitAndPrompt();
+  }
+
+  // Esc: the tool and any shape in progress are dropped (Select is active); a second Esc clears
+  // the selection.
+  function cancel() {
+    pendingThickness = false;
+    if (activeTool !== "select" || gestureCount() > 0) { setTool("select"); return; }
+    v2?.select(null);
+    selectedIds.clear();
+    showPrompt();
+    redraw();
+  }
+
+  function deleteSelection() {
+    const ids = v2 ? v2.deletionIds() : Array.from(selectedIds);
+    if (ids.length) { v2?.select(null); selectedIds.clear(); void applyOp({ op: "Delete", entity_ids: ids }); }
+  }
+
+  function typeIntoCommandLine(ch) {
+    cmdInput.value = String(cmdInput.value ?? "") + ch;
+    if (typeof cmdInput.focus === "function") cmdInput.focus();
+    if (typeof cmdInput.setSelectionRange === "function") cmdInput.setSelectionRange(cmdInput.value.length, cmdInput.value.length);
+  }
+
+  // A submitted command line (`drafting.js::readCommand`).
+  function submit(raw) {
+    const last = gesturePts[gesturePts.length - 1] || null;
+    const ortho = params.ortho && takesOrtho(activeTool, gesturePts.length);
+    const act = readCommand(raw, { pendingThickness, last, cursor: snapState?.point ?? null, ortho, thickness_mm: params.thickness_mm });
+    pendingThickness = act.kind === "ask-thickness";
+    if (act.kind === "thickness") { params.thickness_mm = act.thickness_mm; say(`Thickness = ${act.thickness_mm} mm`); redraw(); }
+    else if (act.kind === "point") void handlePointInput(act.point, null, true);
+    else if (act.kind === "close") void commitAndPrompt();
+    else if (act.kind === "undo") void undo();
+    else say(act.message);
+  }
+
+  const keyCtx = {
+    cmdInput, stepInput: drafting.stepInput, readOnly, cancel, deleteSelection, typeIntoCommandLine, submit,
+    undo: () => void undo(), redo: () => void redo(), finish: () => void finish(),
+    toggle: (key) => setParam(key, !params[key]),
   };
+  const onKeyDown = (evt) => { if (!disposed) routeKey(evt, keyCtx); };
+  const onCmdKeyDown = (evt) => { if (!disposed) commandKey(evt, keyCtx); };
 
   canvas.addEventListener("mousemove", onMouseMove);
   canvas.addEventListener("mousedown", onMouseDown);
   canvas.addEventListener("mouseup", onMouseUp);
   canvas.addEventListener("wheel", onWheel);
+  canvas.addEventListener("contextmenu", onContextMenu);
   cmdInput.addEventListener("keydown", onCmdKeyDown);
   if (typeof container.addEventListener === "function") container.addEventListener("keydown", onKeyDown);
 
@@ -565,6 +579,7 @@ export function create(container, opts = {}) {
       canvas.removeEventListener("mousedown", onMouseDown);
       canvas.removeEventListener("mouseup", onMouseUp);
       canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("contextmenu", onContextMenu);
       cmdInput.removeEventListener("keydown", onCmdKeyDown);
       if (typeof container.removeEventListener === "function") container.removeEventListener("keydown", onKeyDown);
       if (typeof root.remove === "function") root.remove();

@@ -153,22 +153,26 @@ function drawGrid(ctx, view, stepMm = 50) {
     ctx.stroke();
   }
 
-  ctx.strokeStyle = PALETTE.gridMajor;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  const majMinX = Math.floor(minX / major) * major;
-  const majMinY = Math.floor(minY / major) * major;
-  for (let x = majMinX; x <= maxX; x += major) {
-    const [sx] = view.worldToScreen([x, 0]);
-    ctx.moveTo(sx, 0);
-    ctx.lineTo(sx, view.height);
+  // The step is settable (#438): a major line under 2 px apart is not drawn, so a tiny step
+  // never strokes thousands of lines.
+  if (major * view.scale >= 2) {
+    ctx.strokeStyle = PALETTE.gridMajor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const majMinX = Math.floor(minX / major) * major;
+    const majMinY = Math.floor(minY / major) * major;
+    for (let x = majMinX; x <= maxX; x += major) {
+      const [sx] = view.worldToScreen([x, 0]);
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, view.height);
+    }
+    for (let y = majMinY; y <= maxY; y += major) {
+      const [, sy] = view.worldToScreen([0, y]);
+      ctx.moveTo(0, sy);
+      ctx.lineTo(view.width, sy);
+    }
+    ctx.stroke();
   }
-  for (let y = majMinY; y <= maxY; y += major) {
-    const [, sy] = view.worldToScreen([0, y]);
-    ctx.moveTo(0, sy);
-    ctx.lineTo(view.width, sy);
-  }
-  ctx.stroke();
 
   const [ox, oy] = view.worldToScreen([0, 0]);
   ctx.strokeStyle = PALETTE.axis;
