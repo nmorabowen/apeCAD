@@ -43,6 +43,7 @@ from apeCAD.ops import (
     SetCover,
     SetLegReinforcement,
     SetMaterial,
+    SetTieBars,
     SetTransverse,
     VertexRef,
 )
@@ -371,8 +372,35 @@ def add_crosstie(state: DraftState, op: AddCrosstie) -> AddCrosstie:
         spacing_mm=op.spacing_mm,
         hooks="135-90" if op.hooks == "135-90" else "135-135",
         label=op.label,
+        hook_90_end=op.hook_90_end,
+        bend_diameter_mm=op.bend_diameter_mm,
+        extension_135_mm=op.extension_135_mm,
+        extension_90_mm=op.extension_90_mm,
     )
     return replace(op, entity_id=entity_id)
+
+
+def set_tie_bars(state: DraftState, op: SetTieBars) -> SetTieBars:
+    """Re-route a hoop or a crosstie through `bar_ids`, keeping its id (ADR 0029 Errata 1).
+
+    A hoop takes 3 or more bars and is stored as their strict CCW hull, as `AddHoop` stores
+    it; a crosstie takes exactly 2, end A then end B. Every other field is kept, and the bars
+    let go of stay in the draft."""
+    tie = state.entities.get(op.tie_id)
+    if isinstance(tie, Hoop):
+        if len(op.bar_ids) < 3:
+            raise DocumentError(f"a hoop needs at least 3 bars, got {list(op.bar_ids)}")
+        positions = {bar_id: _bar_xy(state, bar_id) for bar_id in op.bar_ids}
+        state.entities[op.tie_id] = replace(tie, bar_ids=tuple(convex_hull_ccw(positions)))
+        return op
+    if isinstance(tie, Crosstie):
+        if len(op.bar_ids) != 2:
+            raise DocumentError(f"a crosstie takes exactly 2 bars, got {list(op.bar_ids)}")
+        state.require_bar(op.bar_ids[0])
+        state.require_bar(op.bar_ids[1])
+        state.entities[op.tie_id] = replace(tie, bar_a_id=op.bar_ids[0], bar_b_id=op.bar_ids[1])
+        return op
+    raise DocumentError(f"entity {op.tie_id} is not a hoop or a crosstie")
 
 
 def set_bar_size(state: DraftState, op: SetBarSize) -> SetBarSize:
@@ -418,13 +446,40 @@ def set_transverse(state: DraftState, op: SetTransverse) -> SetTransverse:
         if isinstance(tie, Hoop):
             if op.hooks is not None:
                 require_hoop_hooks(op.hooks)
+            if op.hook_defaults or any(
+                value is not None
+                for value in (
+                    op.hook_90_end,
+                    op.bend_diameter_mm,
+                    op.extension_135_mm,
+                    op.extension_90_mm,
+                )
+            ):
+                raise DocumentError(
+                    f"entity {entity_id} is a hoop: the hook detail is a crosstie's"
+                )
             state.entities[entity_id] = replace(tie, **common)
         else:
             hooks = tie.hooks
             if op.hooks is not None:
                 hooks = "135-90" if require_crosstie_hooks(op.hooks) == "135-90" else "135-135"
-            state.entities[entity_id] = replace(tie, hooks=hooks, **common)
+            state.entities[entity_id] = _crosstie_detail(replace(tie, hooks=hooks, **common), op)
     return op
+
+
+def _crosstie_detail(tie: Crosstie, op: SetTransverse) -> Crosstie:
+    """The hook fields of `op` on `tie`: `hook_defaults` first, then each field given."""
+    if op.hook_defaults:
+        tie = replace(tie, bend_diameter_mm=None, extension_135_mm=None, extension_90_mm=None)
+    if op.hook_90_end is not None:
+        tie = replace(tie, hook_90_end=op.hook_90_end)
+    if op.bend_diameter_mm is not None:
+        tie = replace(tie, bend_diameter_mm=op.bend_diameter_mm)
+    if op.extension_135_mm is not None:
+        tie = replace(tie, extension_135_mm=op.extension_135_mm)
+    if op.extension_90_mm is not None:
+        tie = replace(tie, extension_90_mm=op.extension_90_mm)
+    return tie
 
 
 def _bar_xy(state: DraftState, bar_id: EntityId) -> Point2:

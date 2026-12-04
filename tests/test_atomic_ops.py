@@ -165,8 +165,12 @@ def _value(
         return rng.choice(_LABELS)
     if name == "name":
         return rng.choice(_NAMES)
-    if name == "closed":
+    if name in ("closed", "keep_parts", "hook_defaults"):
         return rng.choice((False, True))
+    if name == "hook_90_end":  # a crosstie's 90° end (ADR 0024 Errata, prototype)
+        return rng.choice((None, None, "A", "B", "C"))
+    if name in ("bend_diameter_mm", "extension_135_mm", "extension_90_mm") and rng.random() < 0.6:
+        return None  # the code default
     if name in ("designation", "material", "hooks"):
         if optional and rng.random() < 0.4:
             return None

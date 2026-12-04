@@ -22,6 +22,7 @@ from apeCAD.ops import (
     SetCover,
     SetLegReinforcement,
     SetMaterial,
+    SetTieBars,
     SetTransverse,
 )
 from apeCAD.section.designations import DESIGNATIONS
@@ -31,6 +32,15 @@ _DESIGNATION = (
     "follows from it."
 )
 _SPACING = "Spacing along the member, mm; positive."
+_HOOK_DETAIL = {
+    "hook_90_end": "Which end carries the 90° hook of a \"135-90\" crosstie, \"A\" or "
+    "\"B\"; null is B. Alternate it from one crosstie to the next along the member "
+    "(ACI 318-25 §25.7.1.6).",
+    "bend_diameter_mm": "Inside bend diameter of the hooks, mm, positive; null is ACI 318-25 "
+    "Table 25.3.2's (4 db up to Ø16, 6 db above).",
+    "extension_135_mm": "Straight tail of a 135° hook, mm, positive; null is max(6 db, 75 mm).",
+    "extension_90_mm": "Straight tail of a 90° hook, mm, positive; null is 6 db.",
+}
 _HORIZONTAL = (
     "The leg's horizontal web steel {designation, spacing_mm, curtains}, or null for none "
     "yet; curtains is a count of 1 or more. A leg without it is a lint warning (ADR 0024 P4)."
@@ -130,9 +140,22 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
             "hooks": "\"135-135\" or \"135-90\"; \"90-90\" is refused.",
             "label": LABEL,
             "entity_id": OUTPUT_ID,
+            **_HOOK_DETAIL,
         },
         {"bar_a_id": 2, "bar_b_id": 4, "designation": "Ø10", "spacing_mm": 100},
         outputs=("entity_id",),
+    ),
+    entry(
+        SetTieBars,
+        "Re-route a hoop or a crosstie through other bars; its id is kept.",
+        "none",
+        {
+            "tie_id": "The hoop or crosstie to re-route.",
+            "bar_ids": "The bars it now holds: a hoop 3 or more (stored as their convex "
+            "outline, as AddHoop), a crosstie exactly 2 (end A, then end B). The bars it lets "
+            "go of stay.",
+        },
+        {"tie_id": 9, "bar_ids": [2, 4]},
     ),
     entry(
         SetBarSize,
@@ -160,6 +183,12 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
             "designation": _DESIGNATION + " Null keeps it.",
             "spacing_mm": _SPACING + " Null keeps it.",
             "hooks": "\"135\" for hoops; \"135-135\" or \"135-90\" for crossties. Null keeps it.",
+            **{
+                name: f"{text} Crossties only; null keeps it."
+                for name, text in _HOOK_DETAIL.items()
+            },
+            "hook_defaults": "True puts the bend diameter and both extensions back to the "
+            "code's (crossties only), before any given here.",
         },
         {"entity_ids": [9], "spacing_mm": 150},
     ),

@@ -270,6 +270,7 @@ def op_to_dict(op: Op) -> dict[str, object]:
         return {
             "op": "Delete",
             "entity_ids": list(op.entity_ids),
+            **({"keep_parts": True} if op.keep_parts else {}),  # additive: old logs read the same
         }
     if isinstance(op, SetLabel):
         return {
@@ -483,7 +484,10 @@ def _parse_op(payload: dict[str, object]) -> Op:
             angle_deg=as_float("angle_deg", payload.get("angle_deg", 360.0)),
         )
     if kind == "Delete":
-        return Delete(entity_ids=as_id_tuple("entity_ids", payload["entity_ids"]))
+        keep = payload.get("keep_parts", False)
+        if not isinstance(keep, bool):
+            raise DocumentError(f"keep_parts must be true or false, got {keep!r}")
+        return Delete(entity_ids=as_id_tuple("entity_ids", payload["entity_ids"]), keep_parts=keep)
     if kind == "SetLabel":
         return SetLabel(
             entity_id=as_entity_id("entity_id", payload["entity_id"]),

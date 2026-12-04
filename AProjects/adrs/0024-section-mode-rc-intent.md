@@ -125,3 +125,18 @@ the plan's §9. The plan's decisions P1–P15 that this record relies on are sig
   (ACI §20.5.1.3).
 - **`AddBarRow` remainder** (q7): centred.
 - **Curves** (arc edges, circular hoops) **and openings** stay out of scope for HA-04 (q14).
+
+## Errata (2026-12-04): crosstie hook detail — Proposed (prototype)
+
+**Status:** Proposed (prototype), on branch `proto/api5` (apeSection's brief
+`docs/proto/apecad-crosstie-hooks.md`). Not in force on `main` until the owner accepts it.
+
+A crosstie carries its hook detail (ACI 318-25 §25.3, §25.7.1): `hook_90_end` (`"A"` or `"B"`,
+the end of the 90° hook of a `"135-90"` crosstie; null is B, as before), `bend_diameter_mm`
+(null: Table 25.3.2, 4 db up to Ø16, 6 db above), `extension_135_mm` (null: max(6 db, 75 mm))
+and `extension_90_mm` (null: 6 db). `AddCrosstie` carries them and `SetTransverse` changes them
+(`hook_defaults: true` puts the three lengths back to the code's). Each is written to the log
+and the scene only when set, so old logs and scenes read the same; the section block (and its
+hash) does not carry them: they are drawing detail, not mechanics. The 2-D client draws a
+crosstie as its hooked centreline (`static/section/crosstie-hooks.js`): the run tangent to the
+two bars, a bend round each bar's far side, the 135° tail turned into the core.

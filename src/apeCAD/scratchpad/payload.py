@@ -29,6 +29,7 @@ from apeCAD.entities import (
     SectionTemplate,
 )
 from apeCAD.errors import DocumentError
+from apeCAD.ops.section_ties import hook_fields_json
 from apeCAD.render.section import rounded_ring
 from apeCAD.section.cover import CoverRings, bar_centre_inset_mm, circle_cover_rings, cover_rings
 from apeCAD.section.draft_v2 import (
@@ -184,6 +185,7 @@ def scene_payload(document: Document) -> dict[str, object]:
                 "spacing_mm": tie.spacing_mm,
                 "hooks": tie.hooks,
                 "label": tie.label,
+                **hook_fields_json(tie),  # only the fields set: an old scene reads the same
             }
             for tie in document.crossties()
         ],

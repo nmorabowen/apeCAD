@@ -35,6 +35,7 @@ from apeCAD.ops.section_faces import (
     AddSectionFace,
     AddSteelShape,
 )
+from apeCAD.ops.section_ties import SetTieBars
 
 SCHEMA_ID = "apeCAD.document.v1"
 """The schema a Document writes. v1 adds the section-mode ops (ADR 0024 decision 9)."""
@@ -429,11 +430,18 @@ class ArrayPolar:
 
 @dataclass(frozen=True, slots=True)
 class Delete:
+    """Delete entities (ADR 0029). `keep_parts` (ADR 0029 Errata 1, Proposed (prototype)):
+    the bars a named hoop or crosstie holds stay; only what was named, and what cannot exist
+    without it, goes."""
+
     entity_ids: tuple[EntityId, ...]
+    keep_parts: bool = False
 
     def __post_init__(self) -> None:
         if len(self.entity_ids) == 0:
             raise DocumentError("delete needs at least one entity id")
+        if not isinstance(self.keep_parts, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise DocumentError(f"keep_parts must be true or false, got {self.keep_parts!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -500,6 +508,7 @@ Op = (
     | SetBarSize
     | SetMaterial
     | SetTransverse
+    | SetTieBars
     | AddSectionOutline
     | AddWallChain
     | AddWallLeg

@@ -166,6 +166,11 @@ class Crosstie:
     spacing_mm: float
     hooks: CrosstieHooks = "135-135"
     label: str | None = None
+    # The hook detail (ops/section_ties.py, ACI 318-25 §25.3); None is the code default.
+    hook_90_end: str | None = None
+    bend_diameter_mm: float | None = None
+    extension_135_mm: float | None = None
+    extension_90_mm: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

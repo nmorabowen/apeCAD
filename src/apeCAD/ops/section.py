@@ -20,6 +20,7 @@ from apeCAD.ops.section_faces import (
     AddSectionFace,
     AddSteelShape,
 )
+from apeCAD.ops.section_ties import SetTieBars, require_hook_fields
 from apeCAD.section.designations import diameter_of
 
 HOOP_HOOKS = ("135",)
@@ -144,6 +145,11 @@ class AddCrosstie:
     hooks: str = "135-135"
     label: str | None = None
     entity_id: EntityId | None = None
+    # The hook detail (ops/section_ties.py); None is the code default.
+    hook_90_end: str | None = None
+    bend_diameter_mm: float | None = None
+    extension_135_mm: float | None = None
+    extension_90_mm: float | None = None
 
     def __post_init__(self) -> None:
         if self.bar_a_id == self.bar_b_id:
@@ -151,6 +157,9 @@ class AddCrosstie:
         require_designation_name(self.designation)
         require_spacing(self.spacing_mm)
         require_crosstie_hooks(self.hooks)
+        require_hook_fields(
+            self.hook_90_end, self.bend_diameter_mm, self.extension_135_mm, self.extension_90_mm
+        )
         object.__setattr__(self, "label", optional_label(self.label))
 
 
@@ -176,17 +185,33 @@ class SetMaterial:
 
 @dataclass(frozen=True, slots=True)
 class SetTransverse:
-    """Change the size, spacing or hooks of hoops and crossties; None keeps a value."""
+    """Change the size, spacing or hooks of hoops and crossties; None keeps a value.
+
+    The crosstie hook fields (ops/section_ties.py) are crosstie-only; `hook_defaults` puts
+    the bend diameter and both extensions back to the code's, before any given here."""
 
     entity_ids: tuple[EntityId, ...]
     designation: str | None = None
     spacing_mm: float | None = None
     hooks: str | None = None
+    hook_90_end: str | None = None
+    bend_diameter_mm: float | None = None
+    extension_135_mm: float | None = None
+    extension_90_mm: float | None = None
+    hook_defaults: bool = False
 
     def __post_init__(self) -> None:
         _require_targets(self.entity_ids, "SetTransverse")
-        if self.designation is None and self.spacing_mm is None and self.hooks is None:
+        detail = (self.hook_90_end, self.bend_diameter_mm, self.extension_135_mm)
+        if (
+            self.designation is None
+            and self.spacing_mm is None
+            and self.hooks is None
+            and all(v is None for v in (*detail, self.extension_90_mm))
+            and not self.hook_defaults
+        ):
             raise DocumentError("SetTransverse needs a designation, a spacing_mm or hooks")
+        require_hook_fields(*detail, self.extension_90_mm)
         if self.designation is not None:
             require_designation_name(self.designation)
         if self.spacing_mm is not None:
@@ -388,6 +413,7 @@ SectionOp = (
     | SetBarSize
     | SetMaterial
     | SetTransverse
+    | SetTieBars
     | AddSectionOutline
     | AddWallChain
     | AddWallLeg
@@ -409,6 +435,7 @@ SECTION_OPS = (
     SetBarSize,
     SetMaterial,
     SetTransverse,
+    SetTieBars,
     AddSectionOutline,
     AddWallChain,
     AddWallLeg,

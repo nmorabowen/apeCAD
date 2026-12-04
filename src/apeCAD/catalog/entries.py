@@ -351,7 +351,11 @@ _ENTRIES: tuple[OpSpec, ...] = (
         Delete,
         "Delete entities, with what only they use (a solid takes its faces).",
         "none",
-        {"entity_ids": ENTITY_IDS},
+        {
+            "entity_ids": ENTITY_IDS,
+            "keep_parts": "True keeps the bars a deleted hoop or crosstie holds: only what "
+            "was named, and what cannot exist without it, goes (ADR 0029 Errata 1).",
+        },
         {"entity_ids": [5]},
     ),
     entry(

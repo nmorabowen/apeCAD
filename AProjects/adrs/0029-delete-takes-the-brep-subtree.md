@@ -77,3 +77,23 @@ atomic.
   `AddPoint` ×4, then `AddFace`, then `Extrude`), so undo peels them one at a time. That is
   the separate "one gesture, one op" change ADR 0024 already commits to, and it is not decided
   here.
+
+## Errata 1 (2026-12-04): `Delete keep_parts` and `SetTieBars` — Proposed (prototype)
+
+**Status:** Proposed (prototype), on branch `proto/api5` (apeSection owner ruling D2,
+2026-12-04). Not in force on `main` until the owner accepts it at landing.
+
+- **`Delete{entity_ids, keep_parts}`.** `keep_parts: true` keeps the bars a *named* hoop or
+  crosstie holds (with their points): Delete removes what was picked, plus what cannot exist
+  without it (a hoop that loses a corner bar, a leg whose face goes). Every other part goes as
+  before (a face's ring points, a template's children, a bar's point). `false`, the default,
+  is the Decision above unchanged; the codec writes the key only when true, so old logs read
+  the same.
+- **`SetTieBars{tie_id, bar_ids}`** re-routes a hoop (3 or more bars, stored as their strict
+  CCW hull, as `AddHoop`) or a crosstie (exactly 2, end A then B) and **keeps its id**, so
+  what a host keys by the tie (apeSection's confined-core laws) keeps its target. The bars let
+  go of stay. Before it, a re-route was `AddHoop` + `Delete`, which changed the id and, under
+  this ADR, took the bars with it.
+- Why an erratum and not a host workaround: an agent's ops and a person's click must give the
+  same draft; a compensation in one client (re-adding the bars Delete took) gave new bar ids
+  and was never what an agent's `Delete` did.

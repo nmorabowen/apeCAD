@@ -7,7 +7,7 @@ from dataclasses import replace
 from apeCAD.brep import build_brep
 from apeCAD.draft.state import DraftState
 from apeCAD.draft.topology import referenced_ids
-from apeCAD.entities import EntityId, Solid
+from apeCAD.entities import Bar, Crosstie, EntityId, Hoop, Solid
 from apeCAD.errors import DocumentError
 from apeCAD.ops import Delete, SetLabel, Tag
 
@@ -27,6 +27,8 @@ def delete(state: DraftState, op: Delete) -> Delete:
       solid does, because it owns its profile, cap and walls.
     - A part **survives** if anything left in the draft still uses it (an edge shared
       with a kept face, a point a kept line ends at), and so do its own parts.
+    - With `keep_parts` (Errata 1), the bars a named hoop or crosstie holds survive too,
+      with their points: Delete removes what was picked and what cannot exist without it.
     """
     for entity_id in op.entity_ids:
         if entity_id not in state.entities:
@@ -37,6 +39,15 @@ def delete(state: DraftState, op: Delete) -> Delete:
     }
     children = build_brep(state.entities).children
     parts = _descendants(children, owners) - named
+    if op.keep_parts:  # ADR 0029 Errata 1: a named tie's bars, with their own parts, stay
+        spared = {
+            child
+            for entity_id in op.entity_ids
+            if isinstance(state.entities[entity_id], (Hoop, Crosstie))
+            for child in children.get(entity_id, ())
+            if isinstance(state.entities.get(child), Bar)
+        } & parts
+        parts -= spared | _descendants(children, spared)
     kept_parts = _still_used(state, children, named, parts)
     for entity_id in sorted(named | (parts - kept_parts)):
         state.drop_entity(entity_id)

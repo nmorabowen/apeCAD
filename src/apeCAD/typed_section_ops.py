@@ -38,6 +38,7 @@ from apeCAD.ops import (
     SetCover,
     SetLegReinforcement,
     SetMaterial,
+    SetTieBars,
     SetTransverse,
     VertexRef,
 )
@@ -111,6 +112,10 @@ class SectionTypedOps(TypedOps):
             label=label,
         )
         return self._require_produced(self._apply(op), Crosstie)
+
+    def set_tie_bars(self, tie_id: EntityId, bar_ids: Sequence[EntityId]) -> None:
+        """Re-route a hoop or a crosstie through `bar_ids`; its id is kept."""
+        self._apply(SetTieBars(tie_id=tie_id, bar_ids=tuple(bar_ids)))
 
     def set_bar_size(self, entity_ids: Sequence[EntityId], designation: str) -> None:
         self._apply(SetBarSize(entity_ids=tuple(entity_ids), designation=designation))

@@ -33,6 +33,11 @@ from apeCAD.ops.section_faces import (
     AddSteelShape,
     SectionFaceOp,
 )
+from apeCAD.ops.section_ties import (
+    SetTieBars,
+    hook_fields_json,
+    parse_hook_fields,
+)
 from apeCAD.ops.values import (
     as_entity_id,
     as_float,
@@ -51,6 +56,8 @@ from apeCAD.ops.values import (
 def section_op_to_dict(op: SectionOp) -> dict[str, object]:
     if isinstance(op, SECTION_FACE_OPS):
         return _face_op_to_dict(op)
+    if isinstance(op, SetTieBars):
+        return {"op": "SetTieBars", "tie_id": op.tie_id, "bar_ids": list(op.bar_ids)}
     if isinstance(op, AddConcreteFace):
         return {
             "op": "AddConcreteFace",
@@ -91,6 +98,7 @@ def section_op_to_dict(op: SectionOp) -> dict[str, object]:
             "hooks": op.hooks,
             "label": op.label,
             "entity_id": op.entity_id,
+            **hook_fields_json(op),  # additive: absent when unset, so old logs read the same
         }
     if isinstance(op, SetBarSize):
         return {
@@ -110,6 +118,8 @@ def section_op_to_dict(op: SectionOp) -> dict[str, object]:
         "designation": op.designation,
         "spacing_mm": op.spacing_mm,
         "hooks": op.hooks,
+        **hook_fields_json(op),  # additive, as AddCrosstie's
+        **({"hook_defaults": True} if op.hook_defaults else {}),
     }
 
 
@@ -350,6 +360,7 @@ def parse_section_op(kind: object, payload: dict[str, object]) -> SectionOp | No
             hooks=as_str("hooks", payload.get("hooks", "135-135")),
             label=as_optional_str(payload.get("label")),
             entity_id=as_optional_entity_id(payload.get("entity_id")),
+            **parse_hook_fields(payload),
         )
     if kind == "SetBarSize":
         return SetBarSize(
@@ -370,8 +381,21 @@ def parse_section_op(kind: object, payload: dict[str, object]) -> SectionOp | No
             designation=None if designation is None else as_str("designation", designation),
             spacing_mm=None if spacing is None else as_float("spacing_mm", spacing),
             hooks=None if hooks is None else as_str("hooks", hooks),
+            hook_defaults=_as_flag("hook_defaults", payload.get("hook_defaults", False)),
+            **parse_hook_fields(payload),
+        )
+    if kind == "SetTieBars":
+        return SetTieBars(
+            tie_id=as_entity_id("tie_id", payload["tie_id"]),
+            bar_ids=as_id_tuple("bar_ids", payload["bar_ids"]),
         )
     return None
+
+
+def _as_flag(name: str, value: object) -> bool:
+    if not isinstance(value, bool):
+        raise DocumentError(f"{name} must be true or false, got {value!r}")
+    return value
 
 
 def _boundary_json(
