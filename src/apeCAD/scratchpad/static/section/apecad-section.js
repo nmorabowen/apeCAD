@@ -7,7 +7,7 @@ import { displayList, entityTitle } from "./display2d.js";
 import { chromeOptions, el, getDoc } from "./dom-kit.js";
 import {
   checkDraftingParam, closesOnFirst, commandKey, createDraftingBar, DRAFTING_DEFAULTS, ghostFor, isMultiPoint,
-  minPoints, orthoPoint, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
+  keepFocusOnPress, minPoints, orthoPoint, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
 } from "./drafting.js";
 import { paintCentroid, parseGlyphs } from "./glyphs.js";
 import { parseInput, SNAP_PX, snapPoint2D } from "./input-parse.js";
@@ -53,7 +53,7 @@ export function create(container, opts = {}) {
   let landedSeq = 0; // v2: +1 each time a change is known to have landed (an ok apply/undo/redo/load/seed)
   let docRevision = 0; // the transport's `revision` when it sends one, else a count of edits; never lowered
   let glyphs = { centroid_mm: null }, syncTicket = 0, syncShown = 0;
-  let pendingThickness = false, promptSerial = 0; // #438: `t` asked for the thickness; prompt writes
+  let pendingThickness = false, promptSerial = 0, cursorSp = null; // #438: `t` asked; prompt writes; last cursor (px)
 
   const params = {
     b_mm: 400, h_mm: 600, thickness_mm: 250, cover_mm: 25, tie_diameter_mm: 10, bar_diameter_mm: 16,
@@ -87,6 +87,7 @@ export function create(container, opts = {}) {
     btn.type = "button";
     Object.assign(btn.dataset, data);
     btn.addEventListener("click", onClick);
+    keepFocusOnPress(btn, doc, container); // Enter and Space go on drawing (#438 review)
     toolbar.appendChild(btn);
     return btn;
   };
@@ -107,7 +108,7 @@ export function create(container, opts = {}) {
   bottomBar.appendChild(cmdInput);
   bottomBar.appendChild(statusLabel);
   const say = (text) => { promptSerial += 1; promptLabel.textContent = text; };
-  const drafting = createDraftingBar({ doc, el, params, setParam, say, readOnly });
+  const drafting = createDraftingBar({ doc, el, params, setParam, say, readOnly, home: container });
   bottomBar.appendChild(drafting.node); // the status row: hint, x,y readout, grid step, toggles
   if (chrome.toolbar) root.appendChild(toolbar);
   root.appendChild(stage);
@@ -284,12 +285,23 @@ export function create(container, opts = {}) {
   function showPrompt() {
     say(toolPrompt(activeTool, gestureCount(), params));
     drafting.setHint(toolHint(activeTool, gestureCount()));
+    followCursor();
+  }
+
+  // #438 review: the readout, the ghost and the typed-distance direction follow a param or a
+  // gesture change at the last cursor position, not only the next mouse move.
+  function followCursor() {
+    if (!cursorSp || panDrag) return;
+    snapState = pointAt(cursorSp);
+    drafting.setReadout(snapState.point);
+    updateGhost(snapState.point);
   }
 
   function setParam(key, value) {
     checkDraftingParam(key, value);
     params[key] = value;
     drafting.refresh();
+    followCursor();
     redraw();
   }
   function fitView() { view.fit(scene); redraw(); }
@@ -331,7 +343,8 @@ export function create(container, opts = {}) {
     const serial = promptSerial;
     await pointInput(pt, hit, typed);
     if (promptSerial === serial) showPrompt();
-    else drafting.setHint(toolHint(activeTool, gestureCount()));
+    else { drafting.setHint(toolHint(activeTool, gestureCount())); followCursor(); }
+    redraw();
   }
 
   async function pointInput(pt, hit, typed) {
@@ -438,9 +451,8 @@ export function create(container, opts = {}) {
   const onMouseMove = (evt) => {
     const sp = canvasCoords(evt);
     if (panDrag) { view.panBy(sp[0] - panDrag[0], sp[1] - panDrag[1]); panDrag = sp; redraw(); return; }
-    snapState = pointAt(sp);
-    drafting.setReadout(snapState.point);
-    updateGhost(snapState.point);
+    cursorSp = sp;
+    followCursor();
     redraw();
   };
 
@@ -449,7 +461,7 @@ export function create(container, opts = {}) {
     if (evt.button !== 0) return;
     // The second press of a double-click finishes a multi-point tool; the first placed the point.
     if ((evt.detail ?? 1) >= 2 && isMultiPoint(activeTool)) { if (gestureCount() > 0) void finish(); return; }
-    const sp = canvasCoords(evt);
+    const sp = (cursorSp = canvasCoords(evt));
     snapState = pointAt(sp);
     if (snapState.closes) { void finish(); return; }
     void handlePointInput(snapState.point, hitTestSection(sp, view, scene));

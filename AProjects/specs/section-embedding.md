@@ -271,13 +271,18 @@ it is client state, set by the status row, the keys, or `setParam` (`drafting.js
 millimetres, and every label that shows one says `mm`; nothing is converted.
 
 - **Drafting params**, with their defaults when a host passes none: `gridStepMm` 50 (a number
-  greater than 0), `gridSnap` true, `gridOn` true, `ortho` false (each true or false). The snap
-  step is the grid step: there is one value.
+  from 0.1 to 10000 mm, `GRID_STEP_MIN_MM` and `GRID_STEP_MAX_MM`), `gridSnap` true, `gridOn`
+  true, `ortho` false (each true or false). The snap step is the grid step: there is one value.
 - **The status row**, under the command line: the finish/cancel hint of the active tool, the
   cursor readout (`x 1250 mm, y 300 mm`: the point a click there would place, after snap and
   ortho), the `Grid step (mm)` field, and the `Grid F7`, `Snap F9` and `Ortho F8` toggles. A
-  grid step that is not a number greater than 0 is refused in the prompt by name and the field
-  goes back to the current step.
+  grid step outside 0.1 to 10000 mm is refused in the prompt by name and the field goes back to
+  the current step. A param change (a toggle, a key, the field or `setParam`) moves the
+  readout, the rubber band and the typed-distance direction at once, at the last cursor
+  position; so does each point placed.
+- **Buttons do not take the focus on a mouse press** (the toolbar and the status-row toggles):
+  the focus stays in the editor, so Enter and Space go on finishing the drawing instead of
+  pressing the button again. Tab still reaches every button, and Enter or Space then presses it.
 - **Snap F9** rounds a point to the grid step when no object snap (bar, vertex, midpoint,
   edge, cover guide) is within the 10 px aperture; off, the raw point is placed. Object snaps
   stay on. **Grid F7** shows or hides the grid lines only.
@@ -289,13 +294,16 @@ millimetres, and every label that shows one says `mm`; nothing is converted.
   Space, right-click, a double-click, a click on the first point (within the 10 px aperture,
   polygon, opening and hole from the third point, wall chain from the second), or `c` typed.
   Each posts the same op as Enter. A wall chain's click on its first point finishes the open
-  chain: `AddWallChain` has no closed axis. With too few points, finishing is refused by name
+  chain: `AddWallChain` has no closed axis, and the wall-chain prompt says so ("a click on the
+  start finishes (open chain)"). With too few points, finishing is refused by name
   and the points are kept. With nothing in progress, Enter, Space or right-click ends the tool
   and Select is active again.
 - **Esc** drops the shape in progress and the tool (Select is active again); a second Esc
   clears the selection. It works from the canvas, the command line (which it also clears) and
   the grid step field.
-- **The command line.** A printable key typed on the canvas goes to it. Enter or Space submits
+- **The command line.** A printable key typed on the canvas goes to it, AltGr characters
+  included (`@` on Spanish and Latin-American layouts: Chrome on Windows reports AltGr as
+  Ctrl+Alt, or as the `AltGraph` modifier); Ctrl or Alt alone with a key is left to the browser. Enter or Space submits
   a non-empty line and never types a space into it, so a coordinate is written `x,y`; on an
   empty line they finish, as on the canvas. `t` alone asks for the thickness, so `t`, Space,
   `250`, Enter sets it (`t 250` and `t=250` in one line still do). A bare length places the

@@ -46,7 +46,10 @@ function v1Logged() {
 
 function mount(opts = {}) {
   const listeners = {};
-  const container = { children: [], appendChild(c) { this.children.push(c); return c; }, addEventListener(t, f) { listeners[t] = f; }, removeEventListener() {} };
+  const container = {
+    children: [], focused: 0, appendChild(c) { this.children.push(c); return c; }, addEventListener(t, f) { listeners[t] = f; }, removeEventListener() {},
+    focus() { this.focused += 1; }, contains: () => false,
+  };
   const transport = opts.transport ?? scripted();
   const ed = create(container, { version: 2, ...opts, transport });
   const root = container.children[0];
@@ -61,7 +64,16 @@ function mount(opts = {}) {
   const at = (world) => { const [x, y] = VIEW.worldToScreen(world); return { clientX: x, clientY: y }; };
   const evt = (extra) => { let prevented = false; return { e: { target: null, preventDefault() { prevented = true; }, stopPropagation() {}, ...extra }, prevented: () => prevented }; };
   return {
-    ed, root, canvas, prompt, cmd, hint, readout, stepLabel, stepInput, gridBtn, snapBtn, orthoBtn, transport, listeners,
+    ed, root, canvas, prompt, cmd, hint, readout, stepLabel, stepInput, gridBtn, snapBtn, orthoBtn, transport, listeners, container,
+    toolbar: root.children[0],
+    // A mouse press then click on a button: whether the press kept the browser from focusing it.
+    press: async (btn) => {
+      const k = evt({ type: "mousedown", button: 0, target: btn });
+      btn.dispatchEvent(k.e);
+      btn.dispatchEvent({ type: "click", target: btn });
+      await tick();
+      return k.prevented();
+    },
     move: async (world) => { canvas.dispatchEvent({ type: "mousemove", ...at(world) }); await tick(); },
     click: async (world, detail = 1) => {
       canvas.dispatchEvent({ type: "mousemove", ...at(world) });
@@ -133,14 +145,82 @@ test("no params: the defaults a host gets are a 50 mm grid, snap on, grid on, or
 
 test("a drafting param it cannot use is refused by name, at create and in setParam and the control", async () => {
   assert.throws(() => create({}, { params: { gridOn: 1 } }), /gridOn must be true or false, not 1/);
-  assert.throws(() => create({}, { params: { gridStepMm: "50" } }), /gridStepMm must be a grid step in mm greater than 0, not "50"/);
+  assert.throws(() => create({}, { params: { gridStepMm: "50" } }), /gridStepMm must be a grid step in mm from 0\.1 to 10000, not "50"/);
   const m = mount();
-  assert.throws(() => m.ed.setParam("gridStepMm", 0), /gridStepMm must be a grid step in mm greater than 0, not 0/);
+  assert.throws(() => m.ed.setParam("gridStepMm", 0), /gridStepMm must be a grid step in mm from 0\.1 to 10000, not 0/);
   assert.throws(() => m.ed.setParam("ortho", "yes"), /ortho must be true or false, not "yes"/);
   m.stepInput.value = "abc";
   m.stepInput.dispatchEvent({ type: "change" });
-  assert.equal(m.prompt.textContent, 'Grid step: "abc" is not a length in mm greater than 0');
+  assert.equal(m.prompt.textContent, 'Grid step: "abc" is not a grid step in mm from 0.1 to 10000');
   assert.equal(m.stepInput.value, "50", "the step is put back");
+});
+
+// Review of PR #92, finding 4: a step too fine or too coarse to draw with is refused by name.
+test("the grid step is refused outside 0.1 to 10000 mm, by name, at create, in setParam and in the control", async () => {
+  for (const bad of [1e-9, 0.09, 10000.5, 1e9, -5]) {
+    assert.throws(() => create({}, { params: { gridStepMm: bad } }), (err) => err.message === `APECADSection: gridStepMm must be a grid step in mm from 0.1 to 10000, not ${bad}`);
+  }
+  const m = mount();
+  for (const ok of [0.1, 2.5, 10000]) m.ed.setParam("gridStepMm", ok);
+  assert.throws(() => m.ed.setParam("gridStepMm", 1e-9), /from 0\.1 to 10000, not 1e-9/);
+  m.stepInput.value = "0.01";
+  m.stepInput.dispatchEvent({ type: "change" });
+  assert.equal(m.prompt.textContent, 'Grid step: "0.01" is not a grid step in mm from 0.1 to 10000');
+  assert.equal(m.stepInput.value, "10000", "the step is put back");
+});
+
+// Review of PR #92, finding 3: F7/F8/F9 and the grid step move the readout, the ghost and the
+// typed-distance direction at once, with no mouse move.
+test("a param change recomputes the cursor point: readout and typed direction follow F9, F8 and the grid step", async () => {
+  const m = mount();
+  await tick();
+  m.ed.setTool("wall-chain");
+  await m.click([0, 0]);
+  await m.move([613, 187]);
+  assert.equal(m.readout.textContent, "x 600 mm, y 200 mm");
+  m.ed.setParam("gridStepMm", 25);
+  assert.equal(m.readout.textContent, "x 625 mm, y 175 mm", "grid step");
+  await m.key({ key: "F9" });
+  assert.match(m.readout.textContent, /^x 613 mm, y 187 mm$/, "snap off");
+  await m.key({ key: "F8" });
+  assert.equal(m.readout.textContent, "x 613 mm, y 0 mm", "ortho on");
+  await m.type("500"); // goes along the ortho direction F8 just set, not the stale diagonal
+  await m.type("", "Enter");
+  assert.deepEqual(m.transport.applied()[0].point_ids.map((p) => p.xyz.slice(0, 2)), [[0, 0], [500, 0]]);
+});
+
+// Review of PR #92, finding 2: a mouse press on a button leaves the focus in the editor, so
+// Enter and Space go on drawing; Tab focus is left alone (the button is not made unfocusable).
+test("a mouse press on a toolbar button or a status-row toggle keeps the focus in the editor", async () => {
+  const m = mount();
+  await tick();
+  const undo = m.toolbar.children.find((b) => b.textContent === "Undo");
+  const polygon = m.toolbar.children.find((b) => b.dataset.tool === "polygon");
+  for (const btn of [polygon, undo, m.orthoBtn, m.gridBtn, m.snapBtn]) {
+    const before = m.container.focused;
+    assert.equal(await m.press(btn), true, `${btn.textContent}: the press does not focus the button`);
+    assert.equal(m.container.focused, before + 1, `${btn.textContent}: the editor takes the focus`);
+  }
+  // Tab: nothing sets tabIndex or disables a button, and a Tab-focused button keeps Enter and
+  // Space: the shortcut row "Enter (a focused toolbar button) presses the button, not finish".
+  // The reviewer's repro: Polygon by mouse, 4 points, toolbar Undo, then Enter finishes the 3 left.
+  await m.press(polygon); // the presses above toggled the three switches back and forth: put them back
+  for (const btn of [m.orthoBtn, m.gridBtn, m.snapBtn]) if (btn.classList.contains("active") !== (btn !== m.orthoBtn)) await m.press(btn);
+  for (const p of OUTLINE) await m.click(p);
+  await m.press(undo);
+  await m.key({ key: "Enter" });
+  assert.deepEqual(m.transport.applied().map((o) => o.point_ids.length), [3]);
+});
+
+// Review of PR #92, finding 5: the wall chain's prompt says a click on its start ends it open.
+test("the wall-chain prompt says a click on the start finishes an open chain", async () => {
+  const m = mount();
+  await tick();
+  m.ed.setTool("wall-chain");
+  await m.click([0, 0]);
+  assert.doesNotMatch(m.prompt.textContent, /open chain/);
+  await m.click([1000, 0]);
+  assert.match(m.prompt.textContent, /; a click on the start finishes \(open chain\)$/);
 });
 
 // --- B. finishing a multi-point shape ---------------------------------------------------------
@@ -296,6 +376,25 @@ const SHORTCUTS = [
   ["F8", "anywhere", "toggles ortho", async (m) => { const p = await m.key({ key: "F8", target: m.cmd }); return [p, m.orthoBtn.classList.contains("active")]; }, [true, true]],
   ["F9", "anywhere", "toggles snap", async (m) => { const p = await m.key({ key: "F9" }); return [p, m.snapBtn.classList.contains("active")]; }, [true, false]],
   ["5 (any printable key)", "canvas", "goes to the command line", async (m) => { const p = await m.key({ key: "5" }); await m.key({ key: "0" }); return [p, m.cmd.value]; }, [true, "50"]],
+  // Review of PR #92, finding 1: AltGr (Spanish and Latin-American `@`) is a character, not a shortcut.
+  ["AltGr+@ as Ctrl+Alt (Chrome on Windows)", "canvas", "goes to the command line", async (m) => {
+    const p = await m.key({ key: "@", ctrlKey: true, altKey: true });
+    for (const k of "300,0") await m.key({ key: k });
+    return [p, m.cmd.value];
+  }, [true, "@300,0"]],
+  ["AltGr+@ as AltGraph", "canvas", "goes to the command line", async (m) => {
+    const p = await m.key({ key: "@", altKey: true, getModifierState: (s) => s === "AltGraph" });
+    for (const k of "300,0") await m.key({ key: k });
+    return [p, m.cmd.value];
+  }, [true, "@300,0"]],
+  ["AltGr+@ 300,0 Enter", "canvas", "places a point relative to the last one", async (m) => {
+    m.ed.setTool("wall-chain"); await m.click([100, 100]);
+    await m.key({ key: "@", ctrlKey: true, altKey: true });
+    for (const k of "300,0") await m.key({ key: k });
+    await m.cmdKey({ key: "Enter" }); await m.cmdKey({ key: "Enter" });
+    return m.transport.applied().map((o) => o.point_ids.map((q) => q.xyz.slice(0, 2)));
+  }, [[[100, 100], [400, 100]]]],
+  ["Alt+key (not AltGr)", "canvas", "is left to the browser", async (m) => { const p = await m.key({ key: "f", altKey: true }); return [p, m.cmd.value]; }, [false, ""]],
   ["Enter", "a focused toolbar button", "presses the button, not finish", async (m) => { m.ed.setTool("polygon"); await m.click([0, 0]); const p = await m.key({ key: "Enter", target: { tagName: "BUTTON" } }); return [p, m.prompt.textContent.split(":")[0]]; }, [false, "Polygon"]],
 ];
 

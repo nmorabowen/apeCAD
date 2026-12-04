@@ -20,12 +20,16 @@ const show = (value) => {
   try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
 };
 
+// The grid step a person can use, in mm: finer or coarser is refused by name.
+export const GRID_STEP_MIN_MM = 0.1;
+export const GRID_STEP_MAX_MM = 10000;
+const GRID_STEP_RANGE = `from ${GRID_STEP_MIN_MM} to ${GRID_STEP_MAX_MM}`;
+export const gridStepOk = (v) => typeof v === "number" && Number.isFinite(v) && v >= GRID_STEP_MIN_MM && v <= GRID_STEP_MAX_MM;
+
 // A drafting param with a value it cannot use is refused by name; other keys pass untouched.
 export function checkDraftingParam(key, value) {
   if (key === "gridStepMm") {
-    if (typeof value !== "number" || !Number.isFinite(value) || !(value > 0)) {
-      throw new Error(`APECADSection: gridStepMm must be a grid step in mm greater than 0, not ${show(value)}`);
-    }
+    if (!gridStepOk(value)) throw new Error(`APECADSection: gridStepMm must be a grid step in mm ${GRID_STEP_RANGE}, not ${show(value)}`);
   } else if (key === "gridSnap" || key === "gridOn" || key === "ortho") {
     if (typeof value !== "boolean") throw new Error(`APECADSection: ${key} must be true or false, not ${show(value)}`);
   }
@@ -103,7 +107,9 @@ export function toolPrompt(tool, count, params = {}) {
       return `${name}: click the next point, ${next}` + (closesOnFirst(tool, count) ? "; click the first point to close" : "");
     case "wall-chain": {
       const t = `t ${Number(params.thickness_mm || 250)} (mm) sets the thickness`;
-      return count ? `Wall chain: click the next axis point, ${next}; ${t}` : `Wall chain: click the first axis point, ${typedFirst}; ${t}`;
+      if (!count) return `Wall chain: click the first axis point, ${typedFirst}; ${t}`;
+      // AddWallChain has no closed axis: a click on the start ends the chain open (#438 review).
+      return `Wall chain: click the next axis point, ${next}; ${t}` + (closesOnFirst(tool, count) ? "; a click on the start finishes (open chain)" : "");
     }
     case "wall-leg": return count ? `Wall leg: click the end of the axis, ${next}` : `Wall leg: click the start of the axis, ${typedFirst}`;
     case "cover": return `Cover: click a face to set its cover (${Number(params.cover_mm || 25)} mm)`;
@@ -134,7 +140,7 @@ export const readoutText = (pt) => (Array.isArray(pt) ? `x ${fmt(pt[0])} mm, y $
 // The status row: the finish/cancel hint, the x,y readout, the grid step in mm and the Grid,
 // Snap and Ortho toggles. `setParam(key, value)` is the editor's own (it validates and redraws);
 // `say(text)` shows a refusal in the prompt.
-export function createDraftingBar({ doc, el, params, setParam, say, readOnly = false }) {
+export function createDraftingBar({ doc, el, params, setParam, say, readOnly = false, home = null }) {
   const node = el(doc, "div", "apecad-section-drafting");
   const hint = el(doc, "span", "apecad-section-hint", "");
   const readout = el(doc, "span", "apecad-section-readout", readoutText(null));
@@ -154,14 +160,15 @@ export function createDraftingBar({ doc, el, params, setParam, say, readOnly = f
     btn.dataset.param = key;
     btn.title = `${label} on or off (${fkey})`;
     btn.addEventListener("click", () => setParam(key, !params[key]));
+    keepFocusOnPress(btn, doc, home);
     buttons.set(key, btn);
     node.appendChild(btn);
   }
   const applyStep = () => {
     const raw = String(stepInput.value ?? "").trim();
     const value = Number(raw);
-    if (raw === "" || !Number.isFinite(value) || !(value > 0)) {
-      say(`Grid step: ${show(raw)} is not a length in mm greater than 0`);
+    if (raw === "" || !gridStepOk(value)) {
+      say(`Grid step: ${show(raw)} is not a grid step in mm ${GRID_STEP_RANGE}`);
       stepInput.value = String(params.gridStepMm);
       return;
     }
@@ -230,7 +237,10 @@ export function routeKey(evt, ctx) {
   // The command line, the grid step, or any other text field: its keys edit its text.
   const field = target === ctx.cmdInput || target === ctx.stepInput || tag === "INPUT" || tag === "TEXTAREA"
     || tag === "SELECT" || target?.isContentEditable === true;
-  const mod = evt.ctrlKey || evt.metaKey;
+  // AltGr (`@` on Spanish and Latin-American layouts) is a character, not a shortcut: Chrome on
+  // Windows reports it as Ctrl+Alt, and as the AltGraph modifier where it can.
+  const altGr = (typeof evt.getModifierState === "function" && evt.getModifierState("AltGraph") === true) || (evt.ctrlKey && evt.altKey);
+  const mod = (evt.ctrlKey || evt.metaKey) && !altGr;
   if (Object.hasOwn(F_KEYS, key)) { prevent(); ctx.toggle(F_KEYS[key]); return; }
   if (mod && key.toLowerCase() === "z") { prevent(); if (evt.shiftKey) ctx.redo(); else ctx.undo(); return; }
   if (mod && key.toLowerCase() === "y") { prevent(); ctx.redo(); return; }
@@ -239,7 +249,20 @@ export function routeKey(evt, ctx) {
   if (tag === "BUTTON" && (key === "Enter" || key === " ")) return; // a focused button presses itself
   if (key === "Enter" || key === " ") { prevent(); ctx.finish(); return; }
   if (key === "Delete" || key === "Backspace") { if (!ctx.readOnly) ctx.deleteSelection(); return; }
-  if (key.length === 1 && !mod && !evt.altKey && !ctx.readOnly) { prevent(); ctx.typeIntoCommandLine(key); }
+  if (key.length === 1 && !mod && (altGr || !evt.altKey) && !ctx.readOnly) { prevent(); ctx.typeIntoCommandLine(key); }
+}
+
+// A mouse press on one of the editor's buttons does not take the focus (#438 review): the focus
+// stays in the editor, so Enter and Space go on finishing the drawing instead of pressing the
+// button again. Focus that sat on a button, or outside the editor, moves to `home`. Tab still
+// reaches every button, and Enter or Space then presses it.
+export function keepFocusOnPress(btn, doc, home) {
+  btn.addEventListener("mousedown", (evt) => {
+    if (typeof evt.preventDefault === "function") evt.preventDefault();
+    const active = doc?.activeElement ?? null;
+    const inside = active != null && typeof home?.contains === "function" && home.contains(active);
+    if ((!inside || String(active.tagName || "").toUpperCase() === "BUTTON") && typeof home?.focus === "function") home.focus({ preventScroll: true });
+  });
 }
 
 // Enter, Space and Esc in the command line: a non-empty line is submitted first (Space never
