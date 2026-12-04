@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -12,7 +12,7 @@ from apeCAD.catalog.spec import OpSpec
 from apeCAD.document import Document
 from apeCAD.entities import EntityId
 from apeCAD.errors import DocumentError, OpArgumentError, UnknownOpError
-from apeCAD.ops import op_from_dict, op_to_dict
+from apeCAD.ops import Op, op_from_dict, op_to_dict
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +88,41 @@ def apply(document: Document, name: str, params: Mapping[str, object]) -> Applie
         added=tuple(sorted(after - before)),
         removed=tuple(sorted(before - after)),
     )
+
+
+def apply_all(
+    document: Document, requests: Sequence[Mapping[str, object]], label: str | None = None
+) -> list[Applied]:
+    """Validate and decode every request, then apply them as ONE transaction
+    (`Document.apply_all`, ADR 0026 Errata 3). All or nothing: a bad argument or a refusal
+    raises with `op_index` set to the request's index and changes nothing. One `Applied` per
+    request; `added` and `removed` are the whole transaction's, on each."""
+    ops: list[Op] = []
+    for index, request in enumerate(requests):
+        try:
+            name, params = split_request(request)
+            payload = decode(name, params)
+            try:
+                ops.append(op_from_dict(payload))
+            except (DocumentError, KeyError, TypeError, ValueError) as exc:
+                raise OpArgumentError(f"{name}: {exc}") from exc
+        except DocumentError as exc:
+            exc.op_index = index
+            raise
+    before = document.entity_ids()
+    produced = document.apply_all(ops, label)
+    after = document.entity_ids()
+    committed = document.ops()[len(document.ops()) - len(ops) :]
+    added, removed = tuple(sorted(after - before)), tuple(sorted(before - after))
+    return [
+        Applied(
+            op=op_to_dict(op),
+            created_id=None if entity is None else entity.entity_id,
+            added=added,
+            removed=removed,
+        )
+        for op, entity in zip(committed, produced, strict=True)
+    ]
 
 
 def split_request(body: Mapping[str, object]) -> tuple[str, dict[str, object]]:

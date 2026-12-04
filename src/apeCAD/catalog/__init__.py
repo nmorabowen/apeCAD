@@ -7,7 +7,15 @@ a log (`Document.from_dict`, `/api/load`) does not go through it.
 
 from __future__ import annotations
 
-from apeCAD.catalog.calls import Applied, apply, decode, list_ops, spec_for, split_request
+from apeCAD.catalog.calls import (
+    Applied,
+    apply,
+    apply_all,
+    decode,
+    list_ops,
+    spec_for,
+    split_request,
+)
 from apeCAD.catalog.entries import CATALOG
 from apeCAD.catalog.spec import OpSpec, Produces
 from apeCAD.catalog.template_params import list_templates
@@ -18,6 +26,7 @@ __all__ = [
     "OpSpec",
     "Produces",
     "apply",
+    "apply_all",
     "decode",
     "list_ops",
     "list_templates",

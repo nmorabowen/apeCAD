@@ -138,3 +138,27 @@ unchanged, and so are `TRANSPORT_VERSION = 1` and the section-overlay contracts 
      glyph at the world origin (apeSection ADR-0006). It takes no key: `setGlyphs` still
      refuses any key but `centroid_mm`.
    - `PALETTE` gains `originGlyph`. Rendering goldens changed; their tool regenerated them.
+
+## Errata 3 (2026-12-04): log transactions and transport v2 — Proposed (prototype)
+
+**Status:** Proposed (prototype). Written on branch `proto/api5` for apeSection's prototype
+(its `docs/proto/arch/TARGET.md`, owner ruling D2 and "one user action is one undo step"). The
+owner accepts or rejects it when the branch lands; until then nothing here is in force on `main`.
+
+1. **Transactions in the log.** `Document.apply_all(ops, label)` applies a list of ops all or
+   nothing; each op is guarded as `apply` guards it, so the draft is the one the ops give
+   applied one by one (twin replay). Its log entries each carry `"txn": n` (a positive int,
+   one per transaction, rising) and, with a label, `"txn_label"`. An entry without `txn` (all
+   of `apply`'s, and every log written before) is a step of its own. `undo`, `redo` and the
+   redo stack step a whole transaction; `redo_log()` carries the keys back to a stateless
+   host. Transactions never nest and the log stays a flat list of leaf ops: `MAX_OPS` counts
+   leaves, and nothing compacts a log. A refusal sets `DocumentError.op_index`.
+   `catalog.apply_all(document, requests, label)` is the catalog path to it.
+2. **Transport v2.** `transport_version: 2` is answered as 2; v2 adds `ops` (applied as one
+   transaction) and `label` to `apply`, answers `created_ids` beside `created_id` (the last
+   op's), and names a refused op in `error.op_index`. A v1 request is answered byte for byte
+   as before on a log without transactions; `ops` and `label` stay unknown keys in v1. Only
+   the unsupported-version message changes: it now says "expected 1 or 2".
+3. **Not changed.** The section block, its hash and the draft contract: the tags live in the
+   `document` (the ops log) only. The browser client still sends v1, op by op (API 4); API 5
+   sends `ops` to a transport that says it speaks v2.

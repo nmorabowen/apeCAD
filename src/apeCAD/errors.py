@@ -34,9 +34,14 @@ ERROR_CODES: tuple[str, ...] = (
 
 
 class DocumentError(Exception):
-    """Invalid document mutation or load. The document refused it: `REFUSED`."""
+    """Invalid document mutation or load. The document refused it: `REFUSED`.
+
+    `op_index` is set when the op that failed was one of a transaction
+    (`Document.apply_all`, `catalog.apply_all`): its index in the list, so a host can name it.
+    """
 
     code: ClassVar[str] = REFUSED
+    op_index: int | None = None
 
 
 class OpArgumentError(DocumentError):

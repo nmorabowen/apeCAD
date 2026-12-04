@@ -185,7 +185,7 @@ def test_nothing_to_undo_or_redo_is_422() -> None:
     assert "nothing to redo" in _refused(handle(_request("redo", _column_state())), "REFUSED")
 
 
-@pytest.mark.parametrize("version", [None, 0, 2, "1", 1.0, True])
+@pytest.mark.parametrize("version", [None, 0, 3, "1", "2", 1.0, 2.0, True])
 def test_unknown_transport_version_is_refused(version: object) -> None:
     request = _request("scene")
     request["transport_version"] = version
