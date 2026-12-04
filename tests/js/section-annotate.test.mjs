@@ -152,7 +152,7 @@ test("DIMLINEAR: two snapped ends are anchored to their bars, the location, ONE 
   assert.equal(op.kind, "linear");
   assert.deepEqual([op.a_mm, op.b_mm, op.at_mm], [[-150, -250], [150, -250], [0, -350]]);
   assert.deepEqual([op.anchor_a_id, op.anchor_b_id], [2, 3]);
-  assert.ok(m.messages().some((t) => /Linear dimension placed: 30 cm/.test(t)), m.messages().join("|"));
+  assert.ok(m.messages().some((t) => /^Dimension text = 30 cm$/.test(t)), m.messages().join("|"));
   assert.equal(m.of("command").at(-1).phase, "end");
 });
 

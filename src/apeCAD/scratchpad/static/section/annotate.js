@@ -190,11 +190,12 @@ export function ringArea(pts) {
   return { area: Math.abs(a) / 2, perimeter: p };
 }
 
-// The words of `DIST`: "Distance = 400 mm, Angle = 0°, Delta X = 400 mm, Delta Y = 0 mm".
+// The words of `DIST`, AutoCAD's: "Distance = 400 mm, Angle in XY plane = 0°, Delta X = 400 mm,
+// Delta Y = 0 mm".
 export function distWords(a, b, unit = "mm") {
   const L = (mm) => `${lengthText(mm, unit)} ${unit}`;
   const ang = Math.round(((((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) + 360) % 360) * 100) / 100;
-  return `Distance = ${L(Math.hypot(b[0] - a[0], b[1] - a[1]))}, Angle = ${ang}°, Delta X = ${L(b[0] - a[0])}, Delta Y = ${L(b[1] - a[1])}`;
+  return `Distance = ${L(Math.hypot(b[0] - a[0], b[1] - a[1]))}, Angle in XY plane = ${ang}°, Delta X = ${L(b[0] - a[0])}, Delta Y = ${L(b[1] - a[1])}`;
 }
 
 // One line naming an annotation: `Construction line at 45°`, `Linear dimension 400 mm`.

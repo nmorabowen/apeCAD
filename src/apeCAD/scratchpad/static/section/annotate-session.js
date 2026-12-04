@@ -63,10 +63,10 @@ export function createAnnotate(ctx) {
       if (mode === "h" || mode === "v" || mode === "a") return P(`Through point, or type x,y (${unit})`, "point");
       return n ? P(`Through point, or type @dx,dy (${unit})`, "point-or-distance") : P(`Specify a point or [Hor/Ver/Ang/Offset], or type x,y (${unit})`, "point", XLINE_OPTIONS);
     }
-    if (t === "dist") return n ? P(`Second point, or type @dx,dy (${unit})`, "point-or-distance") : P(`First point, or type x,y (${unit})`, "point");
+    if (t === "dist") return n ? P(`Specify second point, or type @dx,dy (${unit})`, "point-or-distance") : P(`Specify first point, or type x,y (${unit})`, "point");
     if (t === "measuregeom") {
       if (mode === "a") return P(n < 3 ? `Corner point ${n + 1}, or type x,y (${unit})` : `Corner point ${n + 1}, or press Enter for the area`, "point");
-      return n ? P(`Second point, or type @dx,dy (${unit})`, "point-or-distance") : P(`First point or [Distance/Radius/Area], or type x,y (${unit})`, "point", MEASURE_OPTIONS);
+      return n ? P(`Specify second point, or type @dx,dy (${unit})`, "point-or-distance") : P(`Specify first point or [Distance/Radius/Area], or type x,y (${unit})`, "point", MEASURE_OPTIONS);
     }
     if (step === "at") return P("Dimension line location", "point");
     return n ? P(`Second extension line origin, or type @dx,dy (${unit})`, "point-or-distance") : P(`First extension line origin, or type x,y (${unit})`, "point");
@@ -113,10 +113,10 @@ export function createAnnotate(ctx) {
     if (t === "measuregeom") { pts.push(pt); return true; } // Area: corners until Enter
     if (step === "at") {
       const kind = DIM_KIND[t];
-      if (circle) await place([circleDimensionOp(kind, circle, pt)], NAMES[t], `${NAMES[t]} placed: ${kind === "radius" ? "R" : "Ø"} ${L(kind === "radius" ? circle.radius : 2 * circle.radius)}`);
+      if (circle) await place([circleDimensionOp(kind, circle, pt)], NAMES[t], `Dimension text = ${kind === "radius" ? "R" : "Ø"} ${L(kind === "radius" ? circle.radius : 2 * circle.radius)}`);
       else {
         const [a, b] = pts, op = dimensionOp(kind, a.p, b.p, pt, [a.anchor, b.anchor]);
-        await place([op], NAMES[t], `${NAMES[t]} placed: ${L(measure(kind, a.p, b.p, kind === "linear" ? linearAxis(a.p, b.p, pt) : null))}`);
+        await place([op], NAMES[t], `Dimension text = ${L(measure(kind, a.p, b.p, kind === "linear" ? linearAxis(a.p, b.p, pt) : null))}`);
       }
       ctx.end("finished");
       return true;
