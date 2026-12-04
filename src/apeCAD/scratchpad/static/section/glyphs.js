@@ -20,9 +20,9 @@ export function parseGlyphs(value) {
 }
 
 // The centroid symbol: a circle quartered by a cross, a fixed size on screen, at its world point.
-export function paintCentroid(ctx, view, point) {
+export function paintCentroid(ctx, view, point, pal = PALETTE) {
   const [x, y] = view.worldToScreen(point), r = 6, arm = 10;
-  ctx.save(); ctx.strokeStyle = PALETTE.concreteEdge; ctx.lineWidth = 1.25;
+  ctx.save(); ctx.strokeStyle = pal.concreteEdge; ctx.lineWidth = 1.25;
   ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
   ctx.moveTo(x - arm, y); ctx.lineTo(x + arm, y); ctx.moveTo(x, y - arm); ctx.lineTo(x, y + arm);
   ctx.stroke(); ctx.restore();

@@ -50,6 +50,50 @@ export const OVERLAY_TOKENS = Object.freeze({
   "--fill-concrete": "#b4b4b4",
 });
 
+// The dark canvas (client API 5 "theme", ADR 0043, Proposed (prototype)): the same roles on the
+// carbon canvas of `static/css/app.css` (ADR 0031 §1.4), shipped as `--apecad-*` values in
+// `section.css` under `[data-apecad-theme="dark"]`. `tests/js/section-theme.test.mjs` holds
+// every ink role to ADR 0038's contrast and CVD gates on it and keeps the CSS equal to these.
+export const PALETTE_DARK = Object.freeze({
+  bg: "#1c2127",
+  gridMinor: "#262d36",
+  gridMajor: "#333b46",
+  axis: "#4f5966",
+  concreteFill: "rgba(120, 128, 138, 0.40)",
+  concreteEdge: "#c9d1da",
+  steelFill: "#69727d",
+  steelEdge: "#c9d1da",
+  voidFill: "#1c2127",
+  voidEdge: "#c9d1da",
+  legAxis: "#97a1ad",
+  coverRing: "#8d96a1",
+  centreRing: "#7b8590",
+  rebar: "#8c9cf0",
+  hoop: "#8c9cf0",
+  crosstie: "#8c9cf0",
+  circularTie: "#8c9cf0",
+  barSelectedEdge: "#0c1016",
+  selected: "#4b9ad6",
+  selectedFill: "rgba(75, 154, 214, 0.28)",
+  ghost: "#5fa3de",
+  ghostFill: "rgba(95, 163, 222, 0.16)",
+  snap: "#e2703a",
+  warn: "#e2703a",
+  originGlyph: "#8c9cf0",
+});
+
+export const OVERLAY_TOKENS_DARK = Object.freeze({
+  "--text": "#e8ecf1",
+  "--muted": "#97a1ad",
+  "--accent": "#4b9ad6",
+  "--signal": "#e2703a",
+  "--ink-edge": "#c9d1da",
+  "--ink-rebar": "#8c9cf0",
+  "--ink-concrete": "#c9d1da",
+  "--ink-section-guide": "#97a1ad",
+  "--fill-concrete": "#3a4048",
+});
+
 // Example overlay scales for hosts (ADR 0041). Each passes the ADR 0038 contrast and CVD
 // gates on this canvas (`tests/js/section-overlay.test.mjs`). Red against green does not:
 // it is under 0.055 OKLab apart for a deuteranope.
@@ -126,7 +170,7 @@ function traceRing(ctx, view, ring) {
   ctx.closePath();
 }
 
-function drawGrid(ctx, view, stepMm = 50) {
+function drawGrid(ctx, view, stepMm = 50, pal = PALETTE) {
   const minor = stepMm > 0 ? stepMm : 50;
   const major = minor * 5;
   const [w0, h0] = view.screenToWorld([0, view.height]);
@@ -137,7 +181,7 @@ function drawGrid(ctx, view, stepMm = 50) {
   const maxY = Math.ceil(Math.max(h0, h1) / minor) * minor;
 
   if (minor * view.scale >= 6) {
-    ctx.strokeStyle = PALETTE.gridMinor;
+    ctx.strokeStyle = pal.gridMinor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = minX; x <= maxX; x += minor) {
@@ -156,7 +200,7 @@ function drawGrid(ctx, view, stepMm = 50) {
   // The step is settable (#438): a major line under 2 px apart is not drawn, so a tiny step
   // never strokes thousands of lines.
   if (major * view.scale >= 2) {
-    ctx.strokeStyle = PALETTE.gridMajor;
+    ctx.strokeStyle = pal.gridMajor;
     ctx.lineWidth = 1;
     ctx.beginPath();
     const majMinX = Math.floor(minX / major) * major;
@@ -175,7 +219,7 @@ function drawGrid(ctx, view, stepMm = 50) {
   }
 
   const [ox, oy] = view.worldToScreen([0, 0]);
-  ctx.strokeStyle = PALETTE.axis;
+  ctx.strokeStyle = pal.axis;
   ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.moveTo(ox, 0);
@@ -232,38 +276,38 @@ const FACE_EDGE = { concrete: "concreteEdge", steel: "steelEdge", void: "voidEdg
 // One face: its boundary and holes are one path filled even-odd, so a hole stays open
 // whatever its ring's orientation (ADR 0039; C5 record invariant 4). A void is painted in
 // the paper colour, so it takes away what it cuts.
-function paintFace(ctx, view, e, sel) {
+function paintFace(ctx, view, e, sel, pal) {
   ctx.beginPath();
   for (const loop of e.loops) traceLoop(ctx, view, loop);
   if (!sel || e.layer === "void") {
-    ctx.fillStyle = PALETTE[FACE_FILL[e.layer]];
+    ctx.fillStyle = pal[FACE_FILL[e.layer]];
     ctx.fill("evenodd");
   }
   if (sel) {
-    ctx.fillStyle = PALETTE.selectedFill;
+    ctx.fillStyle = pal.selectedFill;
     ctx.fill("evenodd");
   }
-  ctx.strokeStyle = sel ? PALETTE.selected : PALETTE[FACE_EDGE[e.layer]];
+  ctx.strokeStyle = sel ? pal.selected : pal[FACE_EDGE[e.layer]];
   ctx.lineWidth = sel ? 2.2 : 1.5;
   ctx.stroke();
 }
 
 // One display-list entry on its layer (`display2d.js::SECTION_LAYERS`).
-function paintEntry(ctx, view, e, sel) {
+function paintEntry(ctx, view, e, sel, pal = PALETTE) {
   const d = e.item.diameter_mm || 10;
   if (e.loops) {
-    paintFace(ctx, view, e, sel);
+    paintFace(ctx, view, e, sel, pal);
   } else if (e.layer === "cover") {
     ctx.save();
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = sel ? PALETTE.selected : PALETTE.coverRing;
+    ctx.strokeStyle = sel ? pal.selected : pal.coverRing;
     ctx.lineWidth = sel ? 1.8 : 1.1;
     strokeRing(ctx, view, e.rings[0]);
     ctx.restore();
     if (e.centreRing) {
       ctx.save();
       ctx.setLineDash([2, 4]);
-      ctx.strokeStyle = PALETTE.centreRing;
+      ctx.strokeStyle = pal.centreRing;
       ctx.lineWidth = 1;
       strokeRing(ctx, view, e.centreRing);
       ctx.restore();
@@ -271,39 +315,39 @@ function paintEntry(ctx, view, e, sel) {
   } else if (e.layer === "leg") { // dash-dot centreline
     ctx.save();
     ctx.setLineDash([10, 4, 2, 4]);
-    ctx.strokeStyle = sel ? PALETTE.selected : PALETTE.legAxis;
+    ctx.strokeStyle = sel ? pal.selected : pal.legAxis;
     ctx.lineWidth = sel ? 2 : 1.2;
     strokeSegment(ctx, view, e.segment);
     ctx.restore();
   } else if (e.layer === "hoop") {
-    ctx.strokeStyle = sel ? PALETTE.selected : PALETTE.hoop;
+    ctx.strokeStyle = sel ? pal.selected : pal.hoop;
     ctx.lineWidth = Math.max(sel ? 2.4 : 1.6, d * view.scale * 0.6);
     strokeRing(ctx, view, e.rings[0]);
   } else if (e.layer === "crosstie") {
-    ctx.strokeStyle = sel ? PALETTE.selected : PALETTE.crosstie;
+    ctx.strokeStyle = sel ? pal.selected : pal.crosstie;
     ctx.lineWidth = Math.max(sel ? 2.4 : 1.5, d * view.scale * 0.55);
     strokeTie(ctx, view, e);
   } else if (e.layer === "circular-tie") { // the centreline, the hoop's pen
-    ctx.strokeStyle = sel ? PALETTE.selected : PALETTE.circularTie;
+    ctx.strokeStyle = sel ? pal.selected : pal.circularTie;
     ctx.lineWidth = Math.max(sel ? 2.4 : 1.6, d * view.scale * 0.6);
     strokeCircle(ctx, view, e.circle);
   } else if (e.layer === "bar") {
     const [sx, sy] = view.worldToScreen(e.disc.centre);
     ctx.beginPath();
     ctx.arc(sx, sy, Math.max(3.5, e.disc.radius * view.scale), 0, Math.PI * 2);
-    ctx.fillStyle = sel ? PALETTE.selected : PALETTE.rebar;
+    ctx.fillStyle = sel ? pal.selected : pal.rebar;
     ctx.fill();
     if (sel) {
-      ctx.strokeStyle = PALETTE.barSelectedEdge;
+      ctx.strokeStyle = pal.barSelectedEdge;
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
   }
 }
 
-function drawSelectionOutline(ctx, view, display, selectedIds) {
+function drawSelectionOutline(ctx, view, display, selectedIds, pal = PALETTE) {
   ctx.save();
-  ctx.strokeStyle = PALETTE.selected;
+  ctx.strokeStyle = pal.selected;
   for (const e of display.entries) {
     if (!selectedIds.has(e.id)) continue;
     if (e.loops) {
@@ -324,7 +368,7 @@ function drawSelectionOutline(ctx, view, display, selectedIds) {
       const [sx, sy] = view.worldToScreen(e.disc.centre);
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(3.5, e.disc.radius * view.scale), 0, Math.PI * 2);
-      ctx.fillStyle = PALETTE.selected;
+      ctx.fillStyle = pal.selected;
       ctx.fill();
     }
   }
@@ -340,10 +384,10 @@ const INK_ROLE = { hoop: "hoop", crosstie: "crosstie", "circular-tie": "circular
 // One entry's linework over an overlay: its outline, hoop, tie or bar ring, unselected pens.
 // The halo pass is the same line `HALO_PX` wider each side in the paper colour; a bar's halo
 // sits just outside its ring, so the overlay's colour stays visible inside the bar.
-function strokeInk(ctx, view, e, halo) {
+function strokeInk(ctx, view, e, halo, pal) {
   const d = e.item.diameter_mm || 10, extra = halo ? 2 * HALO_PX : 0;
   const role = e.loops ? FACE_EDGE[e.layer] : e.layer === "bar" ? "rebar" : INK_ROLE[e.layer];
-  ctx.strokeStyle = halo ? PALETTE.bg : PALETTE[role];
+  ctx.strokeStyle = halo ? pal.bg : pal[role];
   if (e.loops) {
     ctx.lineWidth = 1.5 + extra;
     ctx.beginPath();
@@ -368,19 +412,19 @@ function strokeInk(ctx, view, e, halo) {
 }
 
 /** The section's linework again, over an overlay: all halos first, then all ink. */
-export function paintInk(ctx, view, display) {
+export function paintInk(ctx, view, display, pal = PALETTE) {
   const inked = display.entries.filter((e) => e.loops || INK_ROLE[e.layer] || e.layer === "bar");
   ctx.save();
   ctx.setLineDash([]);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  for (const halo of [true, false]) for (const e of inked) strokeInk(ctx, view, e, halo);
+  for (const halo of [true, false]) for (const e of inked) strokeInk(ctx, view, e, halo, pal);
   ctx.restore();
 }
 
 /** The world origin and its axes, x right and y up (apeSection ADR-0006): a fixed size on
  * screen, on a paper halo, drawn on every frame. Strokes and text only; it computes nothing. */
-export function paintAxes(ctx, view) {
+export function paintAxes(ctx, view, pal = PALETTE) {
   const [ox, oy] = view.worldToScreen([0, 0]);
   const head = 5, half = 3, xe = ox + AXES_ARM_PX, ye = oy - AXES_ARM_PX;
   ctx.save();
@@ -393,21 +437,21 @@ export function paintAxes(ctx, view) {
   ctx.moveTo(xe - head, oy - half); ctx.lineTo(xe, oy); ctx.lineTo(xe - head, oy + half);
   ctx.moveTo(ox, oy); ctx.lineTo(ox, ye);
   ctx.moveTo(ox - half, ye + head); ctx.lineTo(ox, ye); ctx.lineTo(ox + half, ye + head);
-  ctx.strokeStyle = PALETTE.bg;
+  ctx.strokeStyle = pal.bg;
   ctx.lineWidth = 1 + 2 * HALO_PX;
   ctx.stroke();
-  ctx.strokeStyle = PALETTE.originGlyph;
+  ctx.strokeStyle = pal.originGlyph;
   ctx.lineWidth = 1;
   ctx.stroke();
   if (typeof ctx.fillText === "function") {
     ctx.font = "11px \"Archivo Narrow\", \"Arial Narrow\", sans-serif";
     for (const [text, x, y] of [["x", xe + 3, oy + 3.5], ["y", ox + 5, ye + 6]]) {
       if (typeof ctx.strokeText === "function") {
-        ctx.strokeStyle = PALETTE.bg;
+        ctx.strokeStyle = pal.bg;
         ctx.lineWidth = 3;
         ctx.strokeText(text, x, y);
       }
-      ctx.fillStyle = PALETTE.originGlyph;
+      ctx.fillStyle = pal.originGlyph;
       ctx.fillText(text, x, y);
     }
   }
@@ -418,16 +462,17 @@ export function renderSectionCanvas(canvas, view, state) {
   const ctx = canvas && typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
   if (!ctx) return;
   const { scene, selectedIds = new Set(), snap = null, ghost = null, gridOn = true, gridStepMm = 50 } = state || {};
+  const pal = state?.palette || PALETTE; // API 5 "theme": the resolved roles; API 4: PALETTE
 
   ctx.save();
-  ctx.fillStyle = PALETTE.bg;
+  ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, view.width, view.height);
-  if (gridOn) drawGrid(ctx, view, gridStepMm);
+  if (gridOn) drawGrid(ctx, view, gridStepMm, pal);
 
   // 1-6. The section, layer by layer, back to front: concrete, steel, void, cover, leg, hoop,
   // crosstie, circular tie, bar (C5 record §3). Role decides overlap, never the id.
   const display = displayList(scene);
-  for (const e of display.entries) paintEntry(ctx, view, e, selectedIds.has(e.id));
+  for (const e of display.entries) paintEntry(ctx, view, e, selectedIds.has(e.id), pal);
 
   // 6b. The results overlay sits above the section and below the selection (ADR 0041 D2).
   // Over its fields, the section's linework is stroked again on a paper halo (C8b, RGc3 F6),
@@ -436,19 +481,19 @@ export function renderSectionCanvas(canvas, view, state) {
   const overlaid = Boolean(scene) && typeof state?.drawOverlay === "function";
   if (overlaid) {
     state.drawOverlay(ctx, view);
-    paintInk(ctx, view, display);
+    paintInk(ctx, view, display, pal);
     if (typeof state.drawMarkers === "function") state.drawMarkers(ctx, view);
   }
   const glyphs = Boolean(scene) && typeof state?.drawGlyphs === "function";
   if (glyphs) state.drawGlyphs(ctx, view);
-  paintAxes(ctx, view);
-  if ((overlaid || glyphs) && selectedIds.size) drawSelectionOutline(ctx, view, display, selectedIds);
+  paintAxes(ctx, view, pal);
+  if ((overlaid || glyphs) && selectedIds.size) drawSelectionOutline(ctx, view, display, selectedIds, pal);
 
   // 7. Ghost preview
   if (ghost) {
     ctx.save();
-    ctx.strokeStyle = PALETTE.ghost;
-    ctx.fillStyle = PALETTE.ghostFill;
+    ctx.strokeStyle = pal.ghost;
+    ctx.fillStyle = pal.ghostFill;
     ctx.lineWidth = 1.5;
     if (ghost.ring && ghost.ring.length >= 2) {
       ctx.beginPath();
@@ -482,7 +527,7 @@ export function renderSectionCanvas(canvas, view, state) {
   if (snap && snap.snapped && Array.isArray(snap.point)) {
     const [sx, sy] = view.worldToScreen(snap.point);
     ctx.save();
-    ctx.strokeStyle = PALETTE.snap;
+    ctx.strokeStyle = pal.snap;
     ctx.lineWidth = 1.6;
     if (snap.kind === "bar") {
       ctx.beginPath();

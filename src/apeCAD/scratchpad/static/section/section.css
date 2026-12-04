@@ -6,7 +6,7 @@
   width: 100%;
   height: 100%;
   min-height: 420px;
-  background: #f7f6f3;
+  background: var(--apecad-bg, #f7f6f3);
   color: #14181d;
   font-family: "Archivo Narrow", "Arial Narrow", "Segoe UI", sans-serif;
   font-size: 12px;
@@ -303,4 +303,55 @@
   height: 12px;
   border: 1px solid #c9c5bc;
   flex: 0 0 auto;
+}
+
+/* Client API 5 (ADR 0043, Proposed (prototype)): with every chrome part off the canvas fills the
+ * host's box, which lays it out (no border, no minimum height of its own). */
+.apecad-section-root.apecad-section-bare {
+  min-height: 0;
+  border: 0;
+}
+
+.apecad-section-bare .apecad-section-stage {
+  min-height: 0;
+}
+
+/* The dark canvas roles (API 5 "theme"): a host sets data-apecad-theme="dark" on the container or
+ * any ancestor, or defines the same --apecad-* roles itself. `tests/js/section-theme.test.mjs`
+ * keeps this block equal to canvas2d.js::PALETTE_DARK and OVERLAY_TOKENS_DARK. */
+[data-apecad-theme="dark"] {
+  --apecad-bg: #1c2127;
+  --apecad-grid-minor: #262d36;
+  --apecad-grid-major: #333b46;
+  --apecad-axis: #4f5966;
+  --apecad-concrete-fill: rgba(120, 128, 138, 0.40);
+  --apecad-concrete-edge: #c9d1da;
+  --apecad-steel-fill: #69727d;
+  --apecad-steel-edge: #c9d1da;
+  --apecad-void-fill: #1c2127;
+  --apecad-void-edge: #c9d1da;
+  --apecad-leg-axis: #97a1ad;
+  --apecad-cover-ring: #8d96a1;
+  --apecad-centre-ring: #7b8590;
+  --apecad-rebar: #8c9cf0;
+  --apecad-hoop: #8c9cf0;
+  --apecad-crosstie: #8c9cf0;
+  --apecad-circular-tie: #8c9cf0;
+  --apecad-bar-selected-edge: #0c1016;
+  --apecad-selected: #4b9ad6;
+  --apecad-selected-fill: rgba(75, 154, 214, 0.28);
+  --apecad-ghost: #5fa3de;
+  --apecad-ghost-fill: rgba(95, 163, 222, 0.16);
+  --apecad-snap: #e2703a;
+  --apecad-warn: #e2703a;
+  --apecad-origin-glyph: #8c9cf0;
+  --apecad-text: #e8ecf1;
+  --apecad-muted: #97a1ad;
+  --apecad-accent: #4b9ad6;
+  --apecad-signal: #e2703a;
+  --apecad-ink-edge: #c9d1da;
+  --apecad-ink-rebar: #8c9cf0;
+  --apecad-ink-concrete: #c9d1da;
+  --apecad-ink-section-guide: #97a1ad;
+  --apecad-fill-concrete: #3a4048;
 }

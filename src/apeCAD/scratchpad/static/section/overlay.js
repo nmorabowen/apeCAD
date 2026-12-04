@@ -352,13 +352,13 @@ function tracePath(ctx, view, pts, closed) {
 
 // A valued marker (C8b, RGc3 F6; `render/svg.py::marker_svg`): a paper disc 2 px wider under
 // it, its fill over a disc of at least MARKER_MIN_RADIUS_PX, its 1 px ring just outside the fill.
-function paintMarker(ctx, view, p, color) {
+function paintMarker(ctx, view, p, color, paper = PALETTE.bg, ring = MARKER_RING) {
   const [sx, sy] = view.worldToScreen(p.points[0]);
   const r = Math.max(p.kind === "circle" ? p.radius * view.scale : POINT_RADIUS_PX, MARKER_MIN_RADIUS_PX);
   const disc = (radius) => { ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); };
-  disc(r + 2); ctx.fillStyle = PALETTE.bg; ctx.fill();
+  disc(r + 2); ctx.fillStyle = paper; ctx.fill();
   disc(r); ctx.fillStyle = color; ctx.fill();
-  disc(r + 0.5); ctx.strokeStyle = MARKER_RING; ctx.lineWidth = 1; ctx.stroke();
+  disc(r + 0.5); ctx.strokeStyle = ring; ctx.lineWidth = 1; ctx.stroke();
 }
 
 /**
@@ -366,7 +366,8 @@ function paintMarker(ctx, view, p, color) {
  * leaves out the valued markers and "markers" paints only them, so the client can draw the
  * section's ink between the two (C8b); without `pass`, everything in order.
  */
-export function paintOverlay(ctx, view, overlay, { stale = false, tokens = OVERLAY_TOKENS, pass } = {}) {
+// `paper` (API 5 "theme") is the canvas colour under a marker; absent, PALETTE.bg.
+export function paintOverlay(ctx, view, overlay, { stale = false, tokens = OVERLAY_TOKENS, pass, paper = PALETTE.bg } = {}) {
   if (!ctx || !overlay) return;
   const dim = stale ? STALE_ALPHA : 1;
   for (const layer of overlay.layers) {
@@ -377,7 +378,7 @@ export function paintOverlay(ctx, view, overlay, { stale = false, tokens = OVERL
       if (isMarker(p)) {
         ctx.save();
         ctx.globalAlpha = dim;
-        paintMarker(ctx, view, p, paint.fill);
+        paintMarker(ctx, view, p, paint.fill, paper, tokens["--ink-edge"] || MARKER_RING);
         ctx.restore();
         continue;
       }
@@ -464,10 +465,10 @@ function legendNode(doc, el, layer, tokens) {
 /**
  * The overlay state of one editor. `getRevision()` is the live document revision; `onChange`
  * redraws. Everything it writes to the page goes through `el(...)`, which sets `textContent`.
- * Tokens resolve to their light values: the client canvas is light-only (`PALETTE.bg`), so a
- * dark host's `--text` would vanish on it.
+ * Tokens resolve to their light values (`OVERLAY_TOKENS`) unless the editor is themed (API 5
+ * "theme"): `getTheme()` then gives the overlay table and the paper the canvas is painted on.
  */
-export function createOverlayController({ doc, el, box, getRevision, onChange }) {
+export function createOverlayController({ doc, el, box, getRevision, onChange, getTheme = null }) {
   let overlay = null;
   let refusal = null;
   let generation = 0; // bumped by every set; the panel is rebuilt only when it or staleness moves
@@ -476,7 +477,8 @@ export function createOverlayController({ doc, el, box, getRevision, onChange })
   // stamped for a document this client has not seen. A null revision (v2, not stamped in this
   // session) is stale at every live revision, 0 included, and no edit or undo makes it current.
   const isStale = () => overlay !== null && (overlay.revision === null || getRevision() !== overlay.revision);
-  const tokens = () => OVERLAY_TOKENS;
+  const tokens = () => (getTheme ? getTheme().overlay : OVERLAY_TOKENS);
+  const paper = () => (getTheme ? getTheme().palette.bg : PALETTE.bg);
 
   function state() {
     return {
@@ -541,7 +543,7 @@ export function createOverlayController({ doc, el, box, getRevision, onChange })
     set,
     state,
     refresh,
-    paint(ctx, view, pass) { if (overlay) paintOverlay(ctx, view, overlay, { stale: isStale(), tokens: tokens(), pass }); },
+    paint(ctx, view, pass) { if (overlay) paintOverlay(ctx, view, overlay, { stale: isStale(), tokens: tokens(), pass, paper: paper() }); },
     get active() { return overlay !== null; },
   };
 }

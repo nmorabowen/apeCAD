@@ -1,0 +1,84 @@
+// The command surface of client API 5 (feature "engine"; ADR 0043, Proposed (prototype)): the
+// command list a host offers, the structured prompt it shows, and the view it reads. A host
+// drives the client with `command(name)`, `input(...)`, `finish()` and `cancel()` and listens to
+// `prompt`, `command`, `cursor`, `view`, `drafting`, `message`, `transaction` and `contextmenu`;
+// it never reads the client's DOM or regexes its text. No DOM, no module-scope state.
+
+import { isMultiPoint, minPoints, takesOrtho, toolName, toolPrompt } from "./drafting.js";
+import { TOOLS_V2 } from "./tools-v2.js";
+
+export const TOOLS_V1 = Object.freeze([
+  ["select", "Select"], ["rect", "Rectangle"], ["polygon", "Polygon"], ["opening", "Opening"],
+  ["wall-chain", "Wall chain"], ["wall-leg", "Wall leg"], ["cover", "Cover"],
+  ["bar", "Bar"], ["bar-row", "Bar row"], ["bars-edge", "Edge bars"],
+  ["hoop", "Hoop"], ["crosstie", "Crosstie"], ["delete", "Delete"],
+].map((t) => Object.freeze(t)));
+
+// The typed options a tool takes, `key` what `input` reads and `label` what a person reads.
+const CLOSE = Object.freeze({ key: "c", label: "Close" });
+const UNDO = Object.freeze({ key: "u", label: "Undo" });
+const THICKNESS = Object.freeze({ key: "t", label: "Thickness" });
+const OPTIONS = {
+  polygon: [CLOSE, UNDO], opening: [CLOSE, UNDO], hole: [CLOSE, UNDO],
+  "wall-chain": [THICKNESS, UNDO], "wall-leg": [THICKNESS, UNDO],
+  rect: [UNDO], circle: [UNDO], "bar-row": [UNDO], hoop: [UNDO], crosstie: [UNDO],
+};
+export const toolOptions = (tool) => OPTIONS[tool] ?? [];
+
+// What a person picks: bars for a hoop or crosstie, objects for cover, delete and edge bars.
+const PICKS = new Set(["hoop", "crosstie", "cover", "delete", "bars-edge", "select"]);
+
+// `commands()`: every tool but Select (`cancel()` is Select), in toolbar order.
+export function commandList(version) {
+  return (version === 2 ? TOOLS_V2 : TOOLS_V1)
+    .filter(([id]) => id !== "select")
+    .map(([name, title]) => ({ name, title, options: toolOptions(name).map((o) => ({ ...o })) }));
+}
+
+export const knownCommand = (version, name) => (version === 2 ? TOOLS_V2 : TOOLS_V1).some(([id]) => id === name);
+
+// The `prompt` event: the step `text` the client shows (`step` without the tool's name before
+// the colon), what it expects next, the options it takes now, and how many points are in.
+export function promptPayload({ tool, count, params, unit, text = null }) {
+  const full = text ?? toolPrompt(tool, count, params, unit);
+  const colon = full.indexOf(": ");
+  const step = colon > 0 && full.startsWith(toolName(tool)) ? full.slice(colon + 2) : full;
+  const options = toolOptions(tool).filter((o) => o.key !== "u" || count > 0).filter((o) => o.key !== "c" || count >= minPoints(tool));
+  return {
+    command: tool === "select" ? null : tool,
+    title: toolName(tool),
+    text: full,
+    step,
+    expects: tool === "select" ? "none" : PICKS.has(tool) ? "pick" : takesOrtho(tool, count) ? "point-or-distance" : "point",
+    options: options.map((o) => ({ ...o })),
+    inProgress: count > 0,
+    points: count,
+    canFinish: tool !== "select" && (!isMultiPoint(tool) || count === 0 || count >= minPoints(tool)),
+  };
+}
+
+export const viewOf = (view) => ({ scale: view.scale, panX: view.panX, panY: view.panY, width: view.width, height: view.height });
+
+// `setView(partial)`: scale (> 0), panX and panY in px; the size is the canvas's, not set here.
+export function applyViewPatch(view, patch) {
+  if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new Error("APECADSection.setView: expected an object of scale, panX and panY");
+  for (const [key, value] of Object.entries(patch)) {
+    if (key !== "scale" && key !== "panX" && key !== "panY") throw new Error(`APECADSection.setView: unknown key "${key}", expected scale, panX or panY`);
+    if (typeof value !== "number" || !Number.isFinite(value) || (key === "scale" && !(value > 0))) {
+      throw new Error(`APECADSection.setView: ${key} must be a finite number${key === "scale" ? " greater than 0" : ""}, not ${JSON.stringify(value)}`);
+    }
+  }
+  if (patch.scale !== undefined) view.scale = Math.max(0.01, Math.min(40, patch.scale));
+  if (patch.panX !== undefined) view.panX = patch.panX;
+  if (patch.panY !== undefined) view.panY = patch.panY;
+}
+
+// `applyOps(ops, {label})`: a non-empty list of op objects, and a label of at most 200 chars.
+export function checkOps(ops, opts) {
+  if (!Array.isArray(ops) || ops.length === 0 || ops.some((op) => op === null || typeof op !== "object" || Array.isArray(op))) {
+    return "applyOps takes a non-empty list of op objects";
+  }
+  const label = opts?.label;
+  if (label !== undefined && label !== null && (typeof label !== "string" || label.length > 200)) return "applyOps: label must be a string of at most 200 characters";
+  return null;
+}

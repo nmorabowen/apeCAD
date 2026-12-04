@@ -1,29 +1,30 @@
 // Embeddable 2-D Canvas section & rebar client (ADR 0026, stages C7 & C9; overlay ADR 0041;
-// v2 editing C5-S4, `tools-v2.js`).
+// v2 editing C5-S4, `tools-v2.js`; client API 5 features "engine" and "theme", ADR 0043,
+// Proposed (prototype): `emitter.js`, `embed-options.js`, `session.js`, `section-theme.js`).
 // Zero CDN URLs, no innerHTML, no module-scope DOM access.
 
-import { createViewport, hitTestSection, renderSectionCanvas } from "./canvas2d.js";
-import { displayList, entityTitle } from "./display2d.js";
-import { chromeOptions, el, getDoc } from "./dom-kit.js";
+import { createViewport, hitTestSection, OVERLAY_TOKENS_DARK, PALETTE_DARK, renderSectionCanvas } from "./canvas2d.js";
+import { chromeOptions, el, fillPanels, getDoc } from "./dom-kit.js";
 import {
-  checkDraftingParam, closesOnFirst, commandKey, createDraftingBar, DRAFTING_DEFAULTS, ghostFor, isMultiPoint,
-  keepFocusOnPress, minPoints, orthoPoint, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
+  checkDraftingParam, commandKey, createDraftingBar, cursorPoint, DRAFTING_DEFAULTS, ghostFor, isMultiPoint,
+  keepFocusOnPress, minPoints, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
 } from "./drafting.js";
+import { createEmitter, EVENTS } from "./emitter.js";
+import { API_FEATURES, confirmOption, DRAFTING_KEYS, draftingPatch, keysOption, LENGTH_UNITS, lengthText, lengthUnitOption } from "./embed-options.js";
+import { createGestures } from "./gestures.js";
 import { paintCentroid, parseGlyphs } from "./glyphs.js";
-import { parseInput, SNAP_PX, snapPoint2D } from "./input-parse.js";
+import { parseInput, snapPoint2D } from "./input-parse.js";
 import { createOverlayController, MAX_OVERLAY_PRIMITIVES, parseOverlay } from "./overlay.js";
+import { checkTheme, readCssTheme, resolveTheme, THEME_ROLES, themeTokens } from "./section-theme.js";
+import { applyViewPatch, checkOps, commandList, knownCommand, promptPayload, TOOLS_V1, viewOf } from "./session.js";
 import { createV2Tools, editVersion, followWithDraft, refusalText, TOOLS_V2 } from "./tools-v2.js";
 import { buildDraftFromScene, httpTransport, mockTransport, normalizeScene, v1DraftOrNull } from "./transport.js";
 
 export const API_VERSION = 4; // 3 adds {version: 2} editing (C5-S4); 4 sync, chrome, setGlyphs (C8a)
-export { httpTransport, MAX_OVERLAY_PRIMITIVES, mockTransport, parseInput, parseOverlay, snapPoint2D };
-
-const TOOLS = [
-  ["select", "Select"], ["rect", "Rectangle"], ["polygon", "Polygon"], ["opening", "Opening"],
-  ["wall-chain", "Wall chain"], ["wall-leg", "Wall leg"], ["cover", "Cover"],
-  ["bar", "Bar"], ["bar-row", "Bar row"], ["bars-edge", "Edge bars"],
-  ["hoop", "Hoop"], ["crosstie", "Crosstie"], ["delete", "Delete"],
-];
+export { API_FEATURES, EVENTS, httpTransport, LENGTH_UNITS, MAX_OVERLAY_PRIMITIVES, mockTransport, parseInput, parseOverlay, snapPoint2D, THEME_ROLES };
+// The dark roles, as a host's stylesheet would set them (`section.css` ships them too).
+export const DARK_THEME = Object.freeze(themeTokens(PALETTE_DARK, OVERLAY_TOKENS_DARK));
+const READ_ONLY = Object.freeze({ ok: false, status: 422, error: Object.freeze({ code: "READ_ONLY", message: "Editor is read-only" }) });
 
 export function create(container, opts = {}) {
   if (!container || typeof container !== "object") {
@@ -34,10 +35,15 @@ export function create(container, opts = {}) {
     throw new Error("APECADSection.create: version 2 needs a transport; mockTransport is v1 only");
   }
   const chrome = chromeOptions(opts.chrome);
+  const keys = keysOption(opts.keys), unit = lengthUnitOption(opts.lengthUnit), confirm = confirmOption(opts.confirm);
+  const hostKeys = keys === "host";
+  let hostTheme = checkTheme(opts.theme);
   const doc = getDoc(container);
   const readOnly = Boolean(opts.readOnly);
   const onChange = typeof opts.onChange === "function" ? opts.onChange : null;
   const transport = typeof opts.transport === "function" ? opts.transport : mockTransport(opts.initialDraft || null);
+  const grouped = () => Number(transport.transportVersion) >= 2; // v2: one apply of `ops` is one transaction
+  const events = createEmitter();
 
   let scene = normalizeScene(null);
   let currentDraft = buildDraftFromScene(scene);
@@ -54,18 +60,19 @@ export function create(container, opts = {}) {
   let docRevision = 0; // the transport's `revision` when it sends one, else a count of edits; never lowered
   let glyphs = { centroid_mm: null }, syncTicket = 0, syncShown = 0;
   let pendingThickness = false, promptSerial = 0, cursorSp = null; // #438: `t` asked; prompt writes; last cursor (px)
+  let theme = resolveTheme(), viewShown = "";
 
   const params = {
     b_mm: 400, h_mm: 600, thickness_mm: 250, cover_mm: 25, tie_diameter_mm: 10, bar_diameter_mm: 16,
     material: "concrete", designation: "Ø16", hoop_designation: "Ø10", spacing_mm: 150, count: 4,
     hooks: "135", crosstie_hooks: "135-135", ...DRAFTING_DEFAULTS,
-    ...(opts.params || {}),
+    ...(opts.params || {}), ...draftingPatch(opts.drafting),
   };
   for (const [key, value] of Object.entries(params)) checkDraftingParam(key, value);
 
-  if (container.tabIndex === undefined || container.tabIndex < 0) container.tabIndex = 0;
+  if (!hostKeys && (container.tabIndex === undefined || container.tabIndex < 0)) container.tabIndex = 0;
 
-  const root = el(doc, "div", "apecad-section-root");
+  const root = el(doc, "div", chrome.bare ? "apecad-section-root apecad-section-bare" : "apecad-section-root");
   const toolbar = el(doc, "div", "apecad-section-toolbar");
   const stage = el(doc, "div", "apecad-section-stage");
   const canvas = el(doc, "canvas", "apecad-section-canvas");
@@ -77,9 +84,10 @@ export function create(container, opts = {}) {
   const promptLabel = el(doc, "span", "apecad-section-prompt", "Ready");
   const cmdInput = el(doc, "input", "apecad-section-cmd");
   cmdInput.type = "text";
-  cmdInput.placeholder = "x,y (mm)  @dx,dy  @r<deg  500 (mm)  t 250 (mm)  c  u";
+  cmdInput.placeholder = unit === "mm" ? "x,y (mm)  @dx,dy  @r<deg  500 (mm)  t 250 (mm)  c  u" : `x,y (${unit})  @dx,dy  @r<deg  20 (${unit})  t  c  u`;
   if (readOnly) cmdInput.disabled = true;
   const statusLabel = el(doc, "span", "apecad-section-status", "0 bars");
+  const home = hostKeys ? null : container; // with keys "host" nothing here takes the focus
 
   const toolButtons = new Map();
   const button = (label, onClick, data = {}) => {
@@ -87,15 +95,15 @@ export function create(container, opts = {}) {
     btn.type = "button";
     Object.assign(btn.dataset, data);
     btn.addEventListener("click", onClick);
-    keepFocusOnPress(btn, doc, container); // Enter and Space go on drawing (#438 review)
+    keepFocusOnPress(btn, doc, home); // Enter and Space go on drawing (#438 review)
     toolbar.appendChild(btn);
     return btn;
   };
   if (!readOnly) {
-    for (const [id, label] of version === 2 ? TOOLS_V2 : TOOLS) toolButtons.set(id, button(label, () => setTool(id), { tool: id }));
+    for (const [id, label] of version === 2 ? TOOLS_V2 : TOOLS_V1) toolButtons.set(id, button(label, () => setTool(id), { tool: id }));
     button("Undo", () => { void undo(); });
     button("Redo", () => { void redo(); });
-    if (version === 2) button("Explode", () => { void v2?.explode(); }, { action: "explode" });
+    if (version === 2) button("Explode", () => { void explode(); }, { action: "explode" });
   }
   button("Fit", () => fitView());
 
@@ -104,67 +112,62 @@ export function create(container, opts = {}) {
   sidebar.appendChild(warnBox);
   sidebar.appendChild(overlayBox);
   if (chrome.sidebar) stage.appendChild(sidebar);
-  bottomBar.appendChild(promptLabel);
-  bottomBar.appendChild(cmdInput);
-  bottomBar.appendChild(statusLabel);
   const say = (text) => { promptSerial += 1; promptLabel.textContent = text; };
-  const drafting = createDraftingBar({ doc, el, params, setParam, say, readOnly, home: container });
-  bottomBar.appendChild(drafting.node); // the status row: hint, x,y readout, grid step, toggles
+  // A message a step posted (a refusal, a value set): shown in the prompt, and the `message` event.
+  const tell = (shown, level = "info", code = null, text = shown) => { say(shown); events.emit("message", { level, text, code }); };
+  const refused = (res) => tell(refusalText(res), "error", res?.error?.code ?? null, res?.error?.message || "the operation was refused");
+  const drafting = createDraftingBar({ doc, el, params, setParam, say: (t) => tell(t, "error", "INVALID_GRID_STEP"), readOnly, home, unit });
+  if (chrome.prompt) bottomBar.appendChild(promptLabel);
+  if (chrome.commandLine) bottomBar.appendChild(cmdInput);
+  if (chrome.statusRow) bottomBar.appendChild(statusLabel);
+  if (chrome.statusRow) bottomBar.appendChild(drafting.node); // the status row: hint, x,y readout, grid step, toggles
   if (chrome.toolbar) root.appendChild(toolbar);
   root.appendChild(stage);
-  root.appendChild(bottomBar);
+  if (chrome.prompt || chrome.commandLine || chrome.statusRow) root.appendChild(bottomBar);
   if (typeof container.appendChild === "function") container.appendChild(root);
   else if (Array.isArray(container.children)) container.children.push(root);
   else container.children = [root];
+  theme = resolveTheme(readCssTheme(root), hostTheme); // the page's --apecad-* roles, then the host's
 
   const view = createViewport(canvas);
   const v2 = version === 2 ? createV2Tools({
-    getScene: () => scene, params, selectedIds, applyOp,
+    getScene: () => scene, params, selectedIds, applyOp: (op) => commit([op]),
     gesture: () => gesturePts,
     clearGesture: () => { gesturePts = []; ghostState = null; },
-    prompt: say,
+    prompt: (t) => tell(t, t.startsWith("Refused") ? "error" : "info"),
     hitAt: (pt) => hitTestSection(view.worldToScreen(pt), view, scene),
   }) : null;
   const overlay = createOverlayController({
-    doc, el, box: overlayBox, getRevision: () => docRevision, onChange: () => redraw(),
+    doc, el, box: overlayBox, getRevision: () => docRevision, onChange: () => redraw(), getTheme: () => theme,
+  });
+  const gestures = createGestures({
+    v2, params, selectedIds, tool: () => activeTool, scene: () => scene, snap: () => snapState,
+    pts: () => gesturePts, barIds: () => gestureBarIds, redraw: () => redraw(),
+    clearPts: () => { gesturePts = []; ghostState = null; }, clearBars: () => { gestureBarIds = []; },
+    commit: (op) => commit([op]),
   });
 
-  function updateStatusAndProps() {
-    const nFaces = (scene.concrete_faces || []).length + (scene.section_faces || []).length;
-    const nBars = (scene.bars || []).length;
-    const nHoops = (scene.hoops || []).length;
-    const nTies = (scene.crossties || []).length;
-    const notDrawn = displayList(scene).notDrawn.map((n) => ({ code: "not-drawn", message: n.message }));
-    const warns = [...(scene.warnings || currentDraft?.warnings || []), ...notDrawn];
-    statusLabel.textContent = `${nFaces} face · ${nBars} bar · ${nHoops} hoop · ${nTies} tie` + (warns.length ? ` · WARN ${warns.length}` : "");
-    if (typeof warnBox.replaceChildren === "function") {
-      warnBox.replaceChildren(...warns.map((w) => el(doc, "div", "apecad-section-warn-item", `[${w.code || "WARN"}] ${w.message || ""}`)));
-    }
-    const selId = selectedIds.values().next().value;
-    let title = `Tool: ${activeTool} · Bar ${params.designation}`;
-    if (selId != null) title = entityTitle(scene, selId) ?? title;
-    const lines = v2?.props() ?? [title];
-    if (typeof propsBox.replaceChildren === "function") {
-      propsBox.replaceChildren(...lines.map((line, i) => el(doc, "div", i ? "apecad-section-prop" : "apecad-section-prop-title", line)));
-    }
-  }
+  const updateStatusAndProps = () => fillPanels({ doc, scene, draft: currentDraft, selectedIds, activeTool, params, v2, statusLabel, warnBox, propsBox });
 
   function redraw() {
     if (disposed) return;
-    const centroid = glyphs.centroid_mm;
+    const centroid = glyphs.centroid_mm, pal = theme.palette;
     renderSectionCanvas(canvas, view, {
-      scene, selectedIds, snap: snapState, ghost: ghostState, gridOn: params.gridOn, gridStepMm: params.gridStepMm,
+      scene, selectedIds, snap: snapState, ghost: ghostState, gridOn: params.gridOn, gridStepMm: params.gridStepMm, palette: pal,
       drawOverlay: overlay.active ? (ctx, v) => overlay.paint(ctx, v, "field") : null,
       drawMarkers: overlay.active ? (ctx, v) => overlay.paint(ctx, v, "markers") : null, // over the ink (C8b)
-      drawGlyphs: centroid ? (ctx, v) => paintCentroid(ctx, v, centroid) : null, // over the section ink (C8b)
+      drawGlyphs: centroid ? (ctx, v) => paintCentroid(ctx, v, centroid, pal) : null, // over the section ink (C8b)
     });
     updateStatusAndProps();
     overlay.refresh();
+    const shown = `${view.scale},${view.panX},${view.panY},${view.width},${view.height}`;
+    if (shown !== viewShown) { viewShown = shown; events.emit("view", viewOf(view)); }
   }
 
   function syncResponse(res, emitChange, edits = emitChange) {
     if (!res || !res.ok) {
-      say(version === 2 ? refusalText(res) : res?.error?.message || "Operation refused");
+      if (version === 2) refused(res);
+      else tell(res?.error?.message || "Operation refused", "error", res?.error?.code ?? null);
       return res;
     }
     // API 4: the revision is monotonic. An older reply (a late apply, a late sync) is not painted
@@ -192,36 +195,67 @@ export function create(container, opts = {}) {
   function syncChange(res, emitChange, edits = emitChange) {
     if (res?.stale) return res; // a newer change owns the screen and the draft
     const out = syncResponse(res, emitChange, edits);
-    if (out?.draft_refusal && !out.stale) say(refusalText({ error: out.draft_refusal }));
+    if (out?.draft_refusal && !out.stale) refused({ error: out.draft_refusal });
     return out;
   }
 
+  // The `transaction` event: a change the client made landed (apply, undo or redo).
+  const emitLanded = (kind, res, extra = {}) => {
+    if (res?.ok && !res.stale) events.emit("transaction", { kind, revision: docRevision, label: null, ops: [], created_ids: [], ...extra });
+  };
+
   async function applyOp(opOrOps) {
-    if (readOnly) return { ok: false, status: 422, error: { code: "READ_ONLY", message: "Editor is read-only" } };
+    if (readOnly) return { ...READ_ONLY };
     opEpoch += 1;
     const list = Array.isArray(opOrOps) ? opOrOps : [opOrOps];
     let lastOk = null, landed = landedSeq;
+    const done = [], ids = [];
+    const show = async (res) => {
+      const out = syncChange(version === 2 ? await withDraft(res, landed) : res, true);
+      emitLanded("apply", out, { ops: done.slice(), created_ids: ids.slice() });
+      return out;
+    };
     for (const op of list) {
       let res;
       try {
         res = await transport({ action: "apply", op });
       } catch (err) {
-        if (lastOk) syncChange(version === 2 ? await withDraft(lastOk, landed) : lastOk, true); // the ops that landed still show, then it throws
+        if (lastOk) await show(lastOk); // the ops that landed still show, then it throws
         throw err;
       }
       if (!res || !res.ok) {
         // The ops before the refused one are applied: show them (and move the revision) first.
-        if (lastOk) syncChange(version === 2 ? await withDraft(lastOk, landed) : lastOk, true);
+        if (lastOk) await show(lastOk);
         return syncResponse(res, false);
       }
       lastOk = res;
       landed = landing(res);
+      done.push(op);
+      ids.push(res.created_id ?? null);
     }
-    return syncChange(version === 2 ? await withDraft(lastOk, landed) : lastOk, true);
+    return show(lastOk);
   }
 
+  // API 5: `ops` as ONE transaction (transport v2: one `apply`, one log transaction, one undo
+  // step). A transport that does not say `transportVersion: 2` gets them op by op, as API 4.
+  async function applyOps(ops, opts = {}) {
+    if (readOnly) return { ...READ_ONLY };
+    const bad = checkOps(ops, opts);
+    if (bad) return { ok: false, status: 422, error: { code: "INVALID_ARGUMENT", message: bad } };
+    if (!grouped()) return { ...(await applyOp(ops.slice())), transaction: false };
+    const label = typeof opts?.label === "string" && opts.label ? opts.label : null;
+    opEpoch += 1;
+    const raw = await transport({ transport_version: 2, action: "apply", ops: ops.slice(), ...(label ? { label } : {}) });
+    const seq = landing(raw), res = version === 2 ? await withDraft(raw, seq) : raw;
+    const out = syncChange(res, Boolean(res && res.ok));
+    if (raw?.ok) emitLanded("apply", out, { ops: ops.slice(), created_ids: raw.created_ids ?? [], label });
+    return out;
+  }
+  // A tool's commit: one transaction named after the tool where the transport takes them.
+  const commit = (ops) => (grouped() ? applyOps(ops, { label: toolName(activeTool) }) : applyOp(ops.length === 1 ? ops[0] : ops));
+
   async function undo() {
-    if (readOnly) return { ok: false, status: 422, error: { code: "READ_ONLY", message: "Editor is read-only" } };
+    if (readOnly) return { ...READ_ONLY };
     if (gesturePts.length > 0) {
       gesturePts.pop();
       updateGhost(gesturePts[gesturePts.length - 1] || null);
@@ -229,24 +263,25 @@ export function create(container, opts = {}) {
       redraw();
       return { ok: true, status: 200, gesture_undo: true };
     }
-    opEpoch += 1;
-    const raw = await transport({ action: "undo" });
-    const landed = landing(raw), res = version === 2 ? await withDraft(raw, landed) : raw;
-    return syncChange(res, Boolean(res && res.ok));
+    return step("undo");
   }
-
   async function redo() {
-    if (readOnly) return { ok: false, status: 422, error: { code: "READ_ONLY", message: "Editor is read-only" } };
+    if (readOnly) return { ...READ_ONLY };
+    return step("redo");
+  }
+  async function step(action) {
     opEpoch += 1;
-    const raw = await transport({ action: "redo" });
-    const landed = landing(raw), res = version === 2 ? await withDraft(raw, landed) : raw;
-    return syncChange(res, Boolean(res && res.ok));
+    const raw = await transport({ action });
+    const seq = landing(raw), res = version === 2 ? await withDraft(raw, seq) : raw;
+    const out = syncChange(res, Boolean(res && res.ok));
+    emitLanded(action, out);
+    return out;
   }
 
   async function loadVia(action, payload) { // `load` or `seed`: an edit that fits the view
     opEpoch += 1;
     const raw = await transport({ action, payload });
-    const landed = landing(raw), out = syncChange(version === 2 ? await withDraft(raw, landed) : raw, false, true);
+    const seq = landing(raw), out = syncChange(version === 2 ? await withDraft(raw, seq) : raw, false, true);
     if (out && out.ok) view.fit(scene);
     redraw();
     return out;
@@ -267,25 +302,32 @@ export function create(container, opts = {}) {
     return out;
   }
 
-  function setTool(toolName) {
-    if (readOnly && toolName !== "select") return;
-    activeTool = toolName || "select";
+  // The tool, and its `command` events: the one ending (finished or cancelled), the one starting.
+  function switchTool(name, ended) {
+    if (readOnly && name !== "select") return;
+    const prev = activeTool;
+    activeTool = name || "select";
     gesturePts = [];
     gestureBarIds = [];
     ghostState = null;
     v2?.reset();
     pendingThickness = false;
     for (const [id, btn] of toolButtons.entries()) btn.classList.toggle("active", id === activeTool);
+    if (prev !== activeTool && prev !== "select") events.emit("command", { name: prev, title: toolName(prev), phase: "end", ended });
+    if (prev !== activeTool && activeTool !== "select") events.emit("command", { name: activeTool, title: toolName(activeTool), phase: "start", ended: null });
     showPrompt();
     redraw();
   }
+  const setTool = (name) => switchTool(name, "cancelled");
 
   // #438: the step prompt (a refusal stays until the next step), and the finish/cancel hint.
   const gestureCount = () => (activeTool === "hoop" || activeTool === "crosstie" ? gestureBarIds.length : gesturePts.length);
+  const emitPrompt = (text = null) => events.emit("prompt", promptPayload({ tool: activeTool, count: gestureCount(), params, unit, text }));
   function showPrompt() {
-    say(toolPrompt(activeTool, gestureCount(), params));
+    say(toolPrompt(activeTool, gestureCount(), params, unit));
     drafting.setHint(toolHint(activeTool, gestureCount()));
     followCursor();
+    emitPrompt();
   }
 
   // #438 review: the readout, the ghost and the typed-distance direction follow a param or a
@@ -295,14 +337,26 @@ export function create(container, opts = {}) {
     snapState = pointAt(cursorSp);
     drafting.setReadout(snapState.point);
     updateGhost(snapState.point);
+    const snap = snapState.snapped && snapState.kind !== "grid" ? { mode: snapState.kind, id: snapState.id ?? null } : null;
+    events.emit("cursor", { world: snapState.point.slice(), snap });
   }
 
+  const getDrafting = () => Object.fromEntries(DRAFTING_KEYS.map((k) => [k, params[k]]));
   function setParam(key, value) {
     checkDraftingParam(key, value);
     params[key] = value;
     drafting.refresh();
     followCursor();
     redraw();
+    if (DRAFTING_KEYS.includes(key)) events.emit("drafting", getDrafting());
+  }
+  function setDrafting(patch) {
+    Object.assign(params, draftingPatch(patch, "setDrafting"));
+    drafting.refresh();
+    followCursor();
+    redraw();
+    events.emit("drafting", getDrafting());
+    return getDrafting();
   }
   function fitView() { view.fit(scene); redraw(); }
   function resize() { view.resize(); redraw(); }
@@ -313,120 +367,14 @@ export function create(container, opts = {}) {
     ghostState = v2Ghost !== undefined ? v2Ghost : ghostFor(activeTool, gesturePts, cursorWorld, params);
   }
 
-  async function commitPolygonOrChain() {
-    if (v2 && (await v2.commit(activeTool))) return;
-    if ((activeTool === "polygon" || activeTool === "opening") && gesturePts.length >= 3) {
-      const pts = gesturePts.slice();
-      gesturePts = [];
-      ghostState = null;
-      if (activeTool === "opening") {
-        const faceId = scene.concrete_faces[0]?.id;
-        if (faceId != null) await applyOp({ op: "AddOpening", face_id: faceId, polygon: pts });
-      } else {
-        await applyOp({ op: "AddSectionOutline", point_ids: pts.map((p) => ({ xyz: [p[0], p[1], 0] })), material: String(params.material || "concrete") });
-      }
-    } else if (activeTool === "wall-chain" && gesturePts.length >= 2) {
-      const pts = gesturePts.slice();
-      gesturePts = [];
-      ghostState = null;
-      await applyOp({ op: "AddWallChain", point_ids: pts.map((p) => ({ xyz: [p[0], p[1], 0] })), thickness_mm: [Number(params.thickness_mm || 250)], material: String(params.material || "concrete") });
-    } else if (activeTool === "hoop" && gestureBarIds.length >= 3) {
-      const ids = gestureBarIds.slice();
-      gestureBarIds = [];
-      await applyOp({ op: "AddHoop", bar_ids: ids, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), hooks: String(params.hooks || "135") });
-    }
-  }
-
   // A point, then the next step's prompt; a message the step posted (a refusal) stays instead.
   async function handlePointInput(pt, hit = null, typed = false) {
     if (readOnly) return;
     const serial = promptSerial;
-    await pointInput(pt, hit, typed);
+    await gestures.pointInput(pt, hit, typed);
     if (promptSerial === serial) showPrompt();
-    else { drafting.setHint(toolHint(activeTool, gestureCount())); followCursor(); }
+    else { drafting.setHint(toolHint(activeTool, gestureCount())); followCursor(); emitPrompt(); }
     redraw();
-  }
-
-  async function pointInput(pt, hit, typed) {
-    if (v2 && (await v2.point(activeTool, pt, typed ? v2.hitAt(pt) : hit))) { redraw(); return; }
-    if (activeTool === "select") {
-      selectedIds.clear();
-      if (hit && hit.id != null) selectedIds.add(hit.id);
-      redraw();
-    } else if (activeTool === "delete") {
-      const id = hit?.id ?? selectedIds.values().next().value;
-      if (id != null) { selectedIds.delete(id); await applyOp({ op: "Delete", entity_ids: [id] }); }
-    } else if (activeTool === "rect") {
-      gesturePts.push(pt);
-      if (gesturePts.length >= 2) {
-        const [p0, p1] = gesturePts;
-        gesturePts = [];
-        ghostState = null;
-        const x0 = Math.min(p0[0], p1[0]), x1 = Math.max(p0[0], p1[0]);
-        const y0 = Math.min(p0[1], p1[1]), y1 = Math.max(p0[1], p1[1]);
-        if (x1 > x0 && y1 > y0) {
-          await applyOp({ op: "AddSectionOutline", point_ids: [{ xyz: [x0, y0, 0] }, { xyz: [x1, y0, 0] }, { xyz: [x1, y1, 0] }, { xyz: [x0, y1, 0] }], material: String(params.material || "concrete") });
-        }
-      }
-      redraw();
-    } else if (activeTool === "polygon" || activeTool === "opening" || activeTool === "wall-chain") {
-      gesturePts.push(pt);
-      redraw();
-    } else if (activeTool === "wall-leg") {
-      gesturePts.push(pt);
-      if (gesturePts.length >= 2) {
-        const [s, e] = gesturePts;
-        gesturePts = [];
-        ghostState = null;
-        const faceId = scene.concrete_faces[0]?.id;
-        if (faceId != null) {
-          await applyOp({ op: "AddWallLeg", face_id: faceId, start_id: { xyz: [s[0], s[1], 0] }, end_id: { xyz: [e[0], e[1], 0] }, thickness_mm: Number(params.thickness_mm || 250) });
-        } else {
-          await applyOp({ op: "AddWallChain", point_ids: [{ xyz: [s[0], s[1], 0] }, { xyz: [e[0], e[1], 0] }], thickness_mm: [Number(params.thickness_mm || 250)], material: String(params.material || "concrete") });
-        }
-      }
-      redraw();
-    } else if (activeTool === "cover") {
-      const faceId = hit?.kind === "ConcreteFace" ? hit.id : scene.concrete_faces[0]?.id;
-      if (faceId != null) {
-        await applyOp({ op: "SetCover", face_id: faceId, cover_mm: Number(params.cover_mm || 25), tie_diameter_mm: Number(params.tie_diameter_mm || 10), bar_diameter_mm: Number(params.bar_diameter_mm || 16) });
-      }
-    } else if (activeTool === "bar") {
-      await applyOp({ op: "AddBar", x_mm: pt[0], y_mm: pt[1], designation: String(params.designation || "Ø16") });
-    } else if (activeTool === "bar-row") {
-      gesturePts.push(pt);
-      if (gesturePts.length >= 2) {
-        const [p0, p1] = gesturePts;
-        gesturePts = [];
-        ghostState = null;
-        await applyOp({ op: "AddBarRow", start_x_mm: p0[0], start_y_mm: p0[1], end_x_mm: p1[0], end_y_mm: p1[1], designation: String(params.designation || "Ø16"), count: Number(params.count || 4) });
-      }
-      redraw();
-    } else if (activeTool === "bars-edge") {
-      const faceId = hit?.target_id ?? (hit?.kind === "ConcreteFace" ? hit.id : scene.concrete_faces[0]?.id);
-      const edgeIdx = hit?.edge_index ?? snapState?.edge_index ?? 0;
-      if (faceId != null) {
-        await applyOp({ op: "AddBarsAlongEdge", face_id: faceId, edge_index: Number(edgeIdx), designation: String(params.designation || "Ø16"), count: Number(params.count || 4) });
-      }
-    } else if (activeTool === "hoop") {
-      const barId = hit?.kind === "Bar" ? hit.id : snapState?.kind === "bar" ? snapState.id : null;
-      if (barId != null) {
-        if (gestureBarIds.length >= 3 && gestureBarIds[0] === barId) await commitPolygonOrChain();
-        else if (!gestureBarIds.includes(barId)) gestureBarIds.push(barId);
-      }
-      redraw();
-    } else if (activeTool === "crosstie") {
-      const barId = hit?.kind === "Bar" ? hit.id : snapState?.kind === "bar" ? snapState.id : null;
-      if (barId != null && !gestureBarIds.includes(barId)) {
-        gestureBarIds.push(barId);
-        if (gestureBarIds.length >= 2) {
-          const [a, b] = gestureBarIds;
-          gestureBarIds = [];
-          await applyOp({ op: "AddCrosstie", bar_a_id: a, bar_b_id: b, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), hooks: String(params.crosstie_hooks || "135-135") });
-        }
-      }
-      redraw();
-    }
   }
 
   function canvasCoords(evt) {
@@ -434,19 +382,7 @@ export function create(container, opts = {}) {
     return [(evt.clientX ?? evt.offsetX ?? 0) - rect.left, (evt.clientY ?? evt.offsetY ?? 0) - rect.top];
   }
 
-  // #438: the point a cursor at `sp` gives. A multi-point tool's first point within the snap
-  // aperture closes (`closes`); else the snap, then ortho on a grid or raw point (an object snap
-  // wins over ortho, as in AutoCAD).
-  function pointAt(sp) {
-    const n = gesturePts.length, first = gesturePts[0];
-    if (first && closesOnFirst(activeTool, n)) {
-      const fs = view.worldToScreen(first);
-      if (Math.hypot(fs[0] - sp[0], fs[1] - sp[1]) <= SNAP_PX) return { point: first.slice(), snapped: true, kind: "vertex", closes: true, id: null, target_id: null, edge_index: null };
-    }
-    const snap = snapPoint2D(sp, view.screenToWorld(sp), view, scene, { gridStepMm: params.gridStepMm, gridSnap: params.gridSnap });
-    if (!params.ortho || !takesOrtho(activeTool, n) || (snap.snapped && snap.kind !== "grid")) return snap;
-    return { ...snap, point: orthoPoint(gesturePts[n - 1], snap.point), ortho: true };
-  }
+  const pointAt = (sp) => cursorPoint({ sp, view, scene, params, tool: activeTool, pts: gesturePts });
 
   const onMouseMove = (evt) => {
     const sp = canvasCoords(evt);
@@ -455,6 +391,8 @@ export function create(container, opts = {}) {
     followCursor();
     redraw();
   };
+  // Off the canvas: the `cursor` event says so; the ghost keeps following the last position (#438).
+  const onMouseLeave = () => { events.emit("cursor", { world: null, snap: null }); };
 
   const onMouseDown = (evt) => {
     if (evt.button === 1 || (evt.button === 0 && evt.altKey)) { panDrag = canvasCoords(evt); return; }
@@ -467,8 +405,16 @@ export function create(container, opts = {}) {
     void handlePointInput(snapState.point, hitTestSection(sp, view, scene));
   };
 
-  const onContextMenu = (evt) => { // right-click finishes, like Enter; no browser menu on the canvas
+  // Right-click finishes, like Enter; no browser menu on the canvas. Idle, it is the host's
+  // `contextmenu` event. With keys "host", a right-click whose default the host already
+  // prevented (it finished its command line) is the host's alone.
+  const onContextMenu = (evt) => {
+    if (hostKeys && evt.defaultPrevented) return;
     if (typeof evt.preventDefault === "function") evt.preventDefault();
+    if (activeTool === "select" && gestureCount() === 0) {
+      const sp = canvasCoords(evt), hit = hitTestSection(sp, view, scene);
+      events.emit("contextmenu", { x: evt.clientX ?? 0, y: evt.clientY ?? 0, world: view.screenToWorld(sp), hit: hit && hit.id != null ? { id: hit.id, kind: hit.kind } : null });
+    }
     void finish();
   };
 
@@ -481,9 +427,9 @@ export function create(container, opts = {}) {
 
   async function commitAndPrompt() {
     const serial = promptSerial;
-    await commitPolygonOrChain();
+    await gestures.commit(activeTool);
     if (promptSerial === serial) showPrompt();
-    else drafting.setHint(toolHint(activeTool, gestureCount()));
+    else { drafting.setHint(toolHint(activeTool, gestureCount())); emitPrompt(); }
     redraw();
   }
 
@@ -492,9 +438,9 @@ export function create(container, opts = {}) {
   async function finish() {
     if (readOnly || activeTool === "select") return;
     const n = gestureCount(), need = minPoints(activeTool);
-    if (!isMultiPoint(activeTool) || n === 0) { setTool("select"); return; }
+    if (!isMultiPoint(activeTool) || n === 0) { switchTool("select", "finished"); return; }
     if (n < need) {
-      say(`${toolName(activeTool)}: needs at least ${need} ${activeTool === "hoop" ? "bars" : "points"}, ${n} so far · Esc cancels`);
+      tell(`${toolName(activeTool)}: needs at least ${need} ${activeTool === "hoop" ? "bars" : "points"}, ${n} so far · Esc cancels`, "error", "TOO_FEW_POINTS");
       return;
     }
     await commitAndPrompt();
@@ -504,7 +450,7 @@ export function create(container, opts = {}) {
   // the selection.
   function cancel() {
     pendingThickness = false;
-    if (activeTool !== "select" || gestureCount() > 0) { setTool("select"); return; }
+    if (activeTool !== "select" || gestureCount() > 0) { switchTool("select", "cancelled"); return; }
     v2?.select(null);
     selectedIds.clear();
     showPrompt();
@@ -513,7 +459,14 @@ export function create(container, opts = {}) {
 
   function deleteSelection() {
     const ids = v2 ? v2.deletionIds() : Array.from(selectedIds);
-    if (ids.length) { v2?.select(null); selectedIds.clear(); void applyOp({ op: "Delete", entity_ids: ids }); }
+    if (ids.length) { v2?.select(null); selectedIds.clear(); void commit([{ op: "Delete", entity_ids: ids }]); }
+  }
+
+  // v2: Explode the selected template; a host's `confirm` is asked first (EXPLODE_TEMPLATE).
+  async function explode() {
+    if (!v2) return null;
+    if (confirm && !(await confirm({ code: "EXPLODE_TEMPLATE", title: "Explode the template?", message: "Its parts become separate objects; its parameters are no longer kept.", danger: false }))) return null;
+    return v2.explode();
   }
 
   function typeIntoCommandLine(ch) {
@@ -522,17 +475,49 @@ export function create(container, opts = {}) {
     if (typeof cmdInput.setSelectionRange === "function") cmdInput.setSelectionRange(cmdInput.value.length, cmdInput.value.length);
   }
 
-  // A submitted command line (`drafting.js::readCommand`).
+  // A submitted command line (`drafting.js::readCommand`), or API 5's `input(text)`.
   function submit(raw) {
     const last = gesturePts[gesturePts.length - 1] || null;
     const ortho = params.ortho && takesOrtho(activeTool, gesturePts.length);
-    const act = readCommand(raw, { pendingThickness, last, cursor: snapState?.point ?? null, ortho, thickness_mm: params.thickness_mm });
+    const act = readCommand(raw, { pendingThickness, last, cursor: snapState?.point ?? null, ortho, thickness_mm: params.thickness_mm, unit });
     pendingThickness = act.kind === "ask-thickness";
-    if (act.kind === "thickness") { params.thickness_mm = act.thickness_mm; say(`Thickness = ${act.thickness_mm} mm`); redraw(); }
-    else if (act.kind === "point") void handlePointInput(act.point, null, true);
-    else if (act.kind === "close") void commitAndPrompt();
-    else if (act.kind === "undo") void undo();
-    else say(act.message);
+    if (act.kind === "thickness") {
+      params.thickness_mm = act.thickness_mm;
+      tell(`Thickness = ${unit === "mm" ? act.thickness_mm : lengthText(act.thickness_mm, unit)} ${unit}`, "info", "THICKNESS");
+      redraw();
+      return Promise.resolve();
+    }
+    if (act.kind === "point") return handlePointInput(act.point, null, true);
+    if (act.kind === "close") return commitAndPrompt();
+    if (act.kind === "undo") return undo();
+    if (act.kind === "ask-thickness") { say(act.message); emitPrompt(act.message); return Promise.resolve(); }
+    tell(act.message, "error", "UNREADABLE_INPUT");
+    return Promise.resolve();
+  }
+
+  // API 5: `input(text)` is a typed line (empty: finish); `{point: [x, y]}` (mm) a point given as
+  // typed; `{option: key}` one of the prompt's options.
+  async function input(value) {
+    if (readOnly || disposed) return { ...READ_ONLY };
+    if (typeof value === "string") {
+      if (value.trim() === "") await finish();
+      else await submit(value);
+      return { ok: true };
+    }
+    const pt = value?.point;
+    if (Array.isArray(pt) && pt.length === 2 && pt.every((v) => typeof v === "number" && Number.isFinite(v))) {
+      await handlePointInput([pt[0], pt[1]], null, true);
+      return { ok: true };
+    }
+    if (typeof value?.option === "string" && /^[a-z]+$/i.test(value.option)) { await submit(value.option); return { ok: true }; }
+    return { ok: false, status: 422, error: { code: "INVALID_ARGUMENT", message: "input takes a typed line, {point: [x_mm, y_mm]} or {option: key}" } };
+  }
+
+  function setTheme(tokens) {
+    hostTheme = tokens === null ? {} : checkTheme(tokens, "setTheme");
+    theme = resolveTheme(readCssTheme(root), hostTheme);
+    redraw();
+    return themeTokens(theme.palette, theme.overlay);
   }
 
   const keyCtx = {
@@ -544,12 +529,14 @@ export function create(container, opts = {}) {
   const onCmdKeyDown = (evt) => { if (!disposed) commandKey(evt, keyCtx); };
 
   canvas.addEventListener("mousemove", onMouseMove);
+  canvas.addEventListener("mouseleave", onMouseLeave);
   canvas.addEventListener("mousedown", onMouseDown);
   canvas.addEventListener("mouseup", onMouseUp);
   canvas.addEventListener("wheel", onWheel);
   canvas.addEventListener("contextmenu", onContextMenu);
   cmdInput.addEventListener("keydown", onCmdKeyDown);
-  if (typeof container.addEventListener === "function") container.addEventListener("keydown", onKeyDown);
+  const listenKeys = !hostKeys && typeof container.addEventListener === "function";
+  if (listenKeys) container.addEventListener("keydown", onKeyDown);
 
   setTool("select");
   if (opts.initialDraft && typeof opts.transport === "function") {
@@ -573,19 +560,34 @@ export function create(container, opts = {}) {
       redraw();
       return out.ok ? { ok: true, status: 200, ...glyphs } : out;
     },
+    // API 5 ("engine", "theme"; ADR 0043, Proposed (prototype)).
+    on: (type, fn) => events.on(type, fn),
+    commands: () => commandList(version),
+    command(name) {
+      if (typeof name !== "string" || !knownCommand(version, name) || (readOnly && name !== "select")) return false;
+      switchTool(name, "cancelled");
+      return true;
+    },
+    input, finish, cancel, applyOps,
+    getView: () => viewOf(view),
+    setView(patch) { applyViewPatch(view, patch); followCursor(); redraw(); return viewOf(view); },
+    getDrafting, setDrafting, setTheme,
+    getTheme: () => themeTokens(theme.palette, theme.overlay),
     dispose() {
       disposed = true;
+      events.clear();
       canvas.removeEventListener("mousemove", onMouseMove);
+      canvas.removeEventListener("mouseleave", onMouseLeave);
       canvas.removeEventListener("mousedown", onMouseDown);
       canvas.removeEventListener("mouseup", onMouseUp);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("contextmenu", onContextMenu);
       cmdInput.removeEventListener("keydown", onCmdKeyDown);
-      if (typeof container.removeEventListener === "function") container.removeEventListener("keydown", onKeyDown);
+      if (listenKeys) container.removeEventListener("keydown", onKeyDown);
       if (typeof root.remove === "function") root.remove();
     },
   };
 }
 
-export const APECADSection = { API_VERSION, MAX_OVERLAY_PRIMITIVES, create, httpTransport, mockTransport, parseOverlay };
+export const APECADSection = { API_VERSION, API_FEATURES, MAX_OVERLAY_PRIMITIVES, create, httpTransport, mockTransport, parseOverlay };
 if (typeof globalThis !== "undefined") globalThis.APECADSection = APECADSection;
