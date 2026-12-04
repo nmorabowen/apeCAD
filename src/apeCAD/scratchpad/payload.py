@@ -7,12 +7,16 @@ draft's, less `id` and `template_id`. A template lists its `child_ids`; its chil
 from their own lists (ADR 0040 D7). `concrete_faces` keeps the v1 faces only.
 
 `warnings` is the v1 lint while v1 can say the document, else the v2 lint (C5 record §3).
+
+`construction_lines` and `dimensions` (ADR 0044, the Construction layer) are present only when
+the document holds annotations, so a scene without them is byte for byte what it was.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
+from apeCAD.annotations import annotation_lists
 from apeCAD.document import Document
 from apeCAD.entities import (
     Bar,
@@ -203,6 +207,7 @@ def scene_payload(document: Document) -> dict[str, object]:
         ],
         "cover_guides": [_cover_guide(document, guide) for guide in document.cover_guides()],
         **_v2_lists(entities),
+        **annotation_lists(entities),  # ADR 0044: only when the document holds any
         "warnings": _warnings(document, entities),
         "tags": {name: sorted(ids) for name, ids in document.tags().items()},
         "brep": document.brep().to_payload(),

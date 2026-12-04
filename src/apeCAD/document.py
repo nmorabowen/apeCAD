@@ -28,8 +28,10 @@ from apeCAD.entities import (
     Circle,
     CircularTie,
     ConcreteFace,
+    ConstructionLine,
     CoverGuide,
     Crosstie,
+    Dimension,
     Ellipse,
     Entity,
     EntityId,
@@ -76,12 +78,13 @@ from apeCAD.ops import (
     op_to_dict,
 )
 from apeCAD.section.lint import LintWarning, lint_section
+from apeCAD.typed_annotation_ops import AnnotationTypedOps
 from apeCAD.typed_section_ops import SectionTypedOps
 from apeCAD.typed_template_ops import TemplateTypedOps
 from apeCAD.unreadable import refusing_unreadable
 
 
-class Document(TemplateTypedOps, SectionTypedOps):
+class Document(TemplateTypedOps, SectionTypedOps, AnnotationTypedOps):
     """In-memory scratchpad. Mutate only through ops; JSON replays the log."""
 
     def __init__(self) -> None:
@@ -183,6 +186,14 @@ class Document(TemplateTypedOps, SectionTypedOps):
 
     def circular_ties(self) -> tuple[CircularTie, ...]:
         return tuple(e for e in self._state.ordered() if isinstance(e, CircularTie))
+
+    def construction_lines(self) -> tuple[ConstructionLine, ...]:
+        """The Construction layer's lines (ADR 0044), by id; never part of the section."""
+        return tuple(e for e in self._state.ordered() if isinstance(e, ConstructionLine))
+
+    def dimensions(self) -> tuple[Dimension, ...]:
+        """The Construction layer's dimensions (ADR 0044), by id."""
+        return tuple(e for e in self._state.ordered() if isinstance(e, Dimension))
 
     def section_templates(self) -> tuple[SectionTemplate, ...]:
         """The section templates (ADR 0040), by id."""

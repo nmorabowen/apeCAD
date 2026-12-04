@@ -66,7 +66,9 @@ _GOOD_PARAMS: dict[str, object] = {
 }  # fmt: skip
 _WORDS = {
     "role": ("concrete", "steel", "void", "solid", ""),
-    "kind": ("spiral", "hoop", "helix"),
+    "kind": ("spiral", "hoop", "helix", "two_point", "horizontal", "vertical", "angle", "offset")
+    + ("linear", "aligned", "radius", "diameter"),  # the annotation ops' kinds (ADR 0044)
+    "axis": ("x", "y", "z"),
     "catalog": ("AISC 16", "  "),
 }
 
@@ -212,6 +214,14 @@ def _value(
         if rng.random() < 0.4:
             return None
         return LegSteel(rng.choice(_DESIGNATIONS), rng.choice(_FLOATS), rng.choice(_INTS))
+    if name in ("point_mm", "to_mm", "a_mm", "b_mm", "at_mm"):  # an annotation's [x, y]
+        if optional and rng.random() < 0.4:
+            return None
+        return (rng.choice(_COORDS), rng.choice(_COORDS))
+    if name == "edge_mm":  # an offset construction line's edge (ADR 0044)
+        if rng.random() < 0.5:
+            return None
+        return tuple((rng.choice(_COORDS), rng.choice(_COORDS)) for _ in range(2))
     if get_origin(hint) is tuple:  # a wall chain's thicknesses: one, or one per segment
         return tuple(rng.choice(_FLOATS) for _ in range(rng.choice((0, 1, 1, 1, 2, 3))))
     return rng.choice(_FLOATS)

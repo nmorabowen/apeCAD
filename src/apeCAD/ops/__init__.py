@@ -2,7 +2,8 @@
 
 types.py holds one frozen dataclass per op (section.py the section-mode ones, templates.py
 the section-template ones); codec.py, section_codec.py and template_codec.py map them to and
-from JSON. `op_to_dict` and `op_from_dict` here ask the template codec first, then
+from JSON (annotations.py and annotation_codec.py the annotation ops, ADR 0044). `op_to_dict`
+and `op_from_dict` here ask the template and annotation codecs first, then
 `ops.codec`, which asks the section codec first.
 Import from here: `from apeCAD.ops import AddPoint, op_from_dict`.
 """
@@ -11,6 +12,13 @@ from __future__ import annotations
 
 from apeCAD.errors import DocumentError
 from apeCAD.ops import codec as _codec
+from apeCAD.ops.annotation_codec import annotation_op_to_dict, parse_annotation_op
+from apeCAD.ops.annotations import (
+    ANNOTATION_OPS,
+    AddConstructionLine,
+    AddDimension,
+    AnnotationOp,
+)
 from apeCAD.ops.template_codec import parse_template_op, template_op_to_dict
 from apeCAD.ops.templates import (
     TEMPLATE_OPS,
@@ -76,21 +84,26 @@ from apeCAD.ops.types import (
 )
 from apeCAD.ops.types import Op as _CodecOp
 
-Op = _CodecOp | TemplateOp
-"""Every op: the ones `ops.codec` encodes, and the section-template ops (ADR 0040)."""
+Op = _CodecOp | TemplateOp | AnnotationOp
+"""Every op: the ones `ops.codec` encodes, the section-template ops (ADR 0040), and the
+annotation ops (ADR 0044)."""
 
 
 def op_to_dict(op: Op) -> dict[str, object]:
     """The JSON object of one op, keyed by "op"."""
     if isinstance(op, TEMPLATE_OPS):
         return template_op_to_dict(op)
+    if isinstance(op, ANNOTATION_OPS):
+        return annotation_op_to_dict(op)
     return _codec.op_to_dict(op)
 
 
 def op_from_dict(payload: dict[str, object]) -> Op:
     """The op a JSON object names; a missing field is a `DocumentError` naming it."""
     try:
-        template = parse_template_op(payload.get("op"), payload)
+        template = parse_template_op(payload.get("op"), payload) or parse_annotation_op(
+            payload.get("op"), payload
+        )
     except KeyError as exc:
         raise DocumentError(f"operation is missing field {exc.args[0]!r}") from exc
     if template is not None:
@@ -99,6 +112,8 @@ def op_from_dict(payload: dict[str, object]) -> Op:
 
 
 __all__ = [
+    "AddConstructionLine",
+    "AddDimension",
     "AddSectionTemplate",
     "EditSectionTemplate",
     "ExplodeSectionTemplate",

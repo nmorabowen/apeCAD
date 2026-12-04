@@ -314,6 +314,43 @@ class SectionTemplate:
     label: str | None = None
 
 
+DimensionKind = Literal["linear", "aligned", "radius", "diameter"]
+DimensionAxis = Literal["x", "y"]
+
+
+@dataclass(frozen=True, slots=True)
+class ConstructionLine:
+    """An annotation (ADR 0044): an infinite construction line through `through_mm` at
+    `angle_deg` from +x, in [0, 180). Never part of the section-draft `section` block."""
+
+    entity_id: EntityId
+    through_mm: tuple[float, float]
+    angle_deg: float
+    label: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Dimension:
+    """An annotation (ADR 0044): a dimension between `a_mm` and `b_mm`, its line (or a radius
+    leader's end) at `at_mm`. `linear` measures along `axis`; `radius` and `diameter` take `a`
+    as the centre and `b` on the circle. An anchor (a point or a bar) moves its end with it;
+    the stored point is where the end was last placed. Never in the `section` block."""
+
+    entity_id: EntityId
+    kind: DimensionKind
+    a_mm: tuple[float, float]
+    b_mm: tuple[float, float]
+    at_mm: tuple[float, float]
+    axis: DimensionAxis | None = None
+    anchor_a_id: EntityId | None = None
+    anchor_b_id: EntityId | None = None
+    label: str | None = None
+
+
+AnnotationEntity = ConstructionLine | Dimension
+"""Annotation kinds (ADR 0044): the Construction layer, outside the section."""
+
+
 def boundary_point_ids(boundary: FaceBoundary) -> tuple[EntityId, ...]:
     if isinstance(boundary, RingBoundary):
         return boundary.point_ids
@@ -346,4 +383,5 @@ Entity = (
     | Bezier
     | SectionEntity
     | SectionTemplate
+    | AnnotationEntity
 )

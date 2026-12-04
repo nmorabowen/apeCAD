@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from apeCAD.draft import create, edit, meta, rebar, section, templates, transform
+from apeCAD.draft import annotate, create, edit, meta, rebar, section, templates, transform
 from apeCAD.draft.state import DraftState, RecordingEntities
 from apeCAD.errors import DocumentError
 from apeCAD.ops import (
@@ -25,7 +25,9 @@ from apeCAD.ops import (
     AddCircle,
     AddCircularTie,
     AddConcreteFace,
+    AddConstructionLine,
     AddCrosstie,
+    AddDimension,
     AddEllipse,
     AddFace,
     AddFaceFromLines,
@@ -123,6 +125,8 @@ HANDLERS: dict[type[object], Handler] = {
     AddSectionTemplate: templates.add_section_template,
     EditSectionTemplate: templates.edit_section_template,
     ExplodeSectionTemplate: templates.explode_section_template,
+    AddConstructionLine: annotate.add_construction_line,
+    AddDimension: annotate.add_dimension,
 }
 
 

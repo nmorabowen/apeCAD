@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from apeCAD.brep import build_brep
+from apeCAD.draft.annotate import detach_anchors
 from apeCAD.draft.state import DraftState
 from apeCAD.draft.topology import referenced_ids
 from apeCAD.entities import Bar, Crosstie, EntityId, Hoop, Solid
@@ -49,6 +50,7 @@ def delete(state: DraftState, op: Delete) -> Delete:
         } & parts
         parts -= spared | _descendants(children, spared)
     kept_parts = _still_used(state, children, named, parts)
+    detach_anchors(state, named | (parts - kept_parts))  # ADR 0044: dimensions stay
     for entity_id in sorted(named | (parts - kept_parts)):
         state.drop_entity(entity_id)
     return op

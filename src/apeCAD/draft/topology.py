@@ -15,8 +15,10 @@ from apeCAD.entities import (
     CircleBoundary,
     CircularTie,
     ConcreteFace,
+    ConstructionLine,
     CoverGuide,
     Crosstie,
+    Dimension,
     Ellipse,
     Entity,
     EntityId,
@@ -47,7 +49,7 @@ def require_on_edge(px: float, py: float, qx: float, qy: float) -> None:
 
 
 def referenced_ids(entity: Entity) -> frozenset[EntityId]:
-    if isinstance(entity, Point):
+    if isinstance(entity, (Point, ConstructionLine, Dimension)):  # an anchor is soft (ADR 0044)
         return frozenset()
     if isinstance(entity, Line):
         return frozenset({entity.start_id, entity.end_id})

@@ -3,6 +3,7 @@ entry here; `tests/test_architecture.py` fails until all four agree (ADR 0028)."
 
 from __future__ import annotations
 
+from apeCAD.catalog.annotation_entries import ANNOTATION_ENTRIES
 from apeCAD.catalog.section_entries import SECTION_ENTRIES
 from apeCAD.catalog.spec import ENTITY_IDS, LABEL, OUTPUT_ID, VERTEX, VERTICES, OpSpec, entry
 from apeCAD.catalog.template_entries import TEMPLATE_ENTRIES
@@ -375,6 +376,7 @@ _ENTRIES: tuple[OpSpec, ...] = (
 )
 
 CATALOG: dict[str, OpSpec] = {
-    spec.name: spec for spec in (*_ENTRIES, *SECTION_ENTRIES, *TEMPLATE_ENTRIES)
+    spec.name: spec
+    for spec in (*_ENTRIES, *SECTION_ENTRIES, *TEMPLATE_ENTRIES, *ANNOTATION_ENTRIES)
 }
 """One entry per `draft.dispatch.HANDLERS` row, keyed by the codec's "op" name."""

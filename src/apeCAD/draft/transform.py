@@ -6,6 +6,7 @@ import math
 from collections.abc import Callable
 from dataclasses import replace
 
+from apeCAD.draft.annotate import clone_annotation, move_annotations
 from apeCAD.draft.create import ensure_loop_lines
 from apeCAD.draft.state import DraftState
 from apeCAD.entities import (
@@ -133,8 +134,9 @@ def _transform_points(
                 entity, origin_xyz_mm=mapper(entity.origin_xyz_mm)
             )
             box_moved = True
+    noted = move_annotations(state, entity_ids, mapper, moved)  # ADR 0044
     if not moved and not box_moved:
-        return set()
+        return {entity_ids[0]} if noted else set()
     _restore_section_rings(state, moved)
     _carry_shapes(state, moved, mapper, turn_deg)
     return moved if moved else {entity_ids[0]}
@@ -326,6 +328,8 @@ def _clone_graph(
             continue
         new_id = state.allocate_id(None)
         entity_map[entity_id] = new_id
+        if clone_annotation(state, entity_id, new_id, mapper):  # ADR 0044
+            continue
         if isinstance(entity, Line):
             state.entities[new_id] = Line(
                 entity_id=new_id,

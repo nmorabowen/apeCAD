@@ -30,6 +30,7 @@ DRAFT_RANK: dict[str, int] = {
     "invariants": 2,
     "create": 2,
     "templates": 2,  # section templates (ADR 0040): handlers, materialiser and lock
+    "annotate": 2,  # construction lines and dimensions (ADR 0044)
     "edit": 3,
     "transform": 3,
     "meta": 3,
