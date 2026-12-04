@@ -227,7 +227,7 @@ export function createOsnap(ctx) {
   return {
     active: () => on || asked !== null, on: () => on, aids: () => aids, acquired: () => acquired, set, drafting, resolve, payload, tip,
     click, typed, getPoint, setLines, reset, given: (pt) => (asked ? (override = null, answer(taken(null, pt, true)), true) : false),
-    taken: () => { override = null; },
+    taken: () => { override = null; }, asking: () => asked !== null, // a host's getPoint is pending
     // The patch an F-key toggle makes: F3 the running snap, F10 polar, F11 object snap tracking.
     toggled: (name) => (name === "osnap" ? { osnap: { on: !aids.osnap.on } } : name === "polar" ? { polar: { on: !aids.polar.on } } : { otrack: !aids.otrack }), cancelPoint: () => (asked ? (reset(), answer(null), true) : false),
     setOverride: (text) => { const r = overrideBy(String(text ?? "").trim()); return r ? r.override : undefined; }, dispose: () => { stopAcquire(); answer(null); },

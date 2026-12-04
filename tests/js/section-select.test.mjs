@@ -334,3 +334,14 @@ test("after an edit the selection keeps what is still there (cause edit)", async
   await m.ed.applyOps([{ op: "Translate", entity_ids: [2], dx_mm: 1, dy_mm: 0 }]);
   assert.deepEqual(m.ed.getSelection().ids, [20, 2]);
 });
+
+test("a host's getPoint takes the click, not the selection (a click on an object answers the point)", async () => {
+  const m = await mount();
+  m.ed.setDrafting({ osnap: { on: true, modes: ["endpoint"] } });
+  const asked = m.ed.getPoint({});
+  await m.click([-150, -250]); // the free bar: a pick would select it
+  const pt = await Promise.race([asked, tick(200).then(() => "no answer")]);
+  assert.ok(Array.isArray(pt?.point ?? pt), JSON.stringify(pt));
+  assert.deepEqual(m.of("selection"), []);
+  assert.deepEqual(m.ed.getSelection().ids, []);
+});
