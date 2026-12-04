@@ -6,6 +6,7 @@
 
 export const EVENTS = Object.freeze([
   "prompt", "command", "cursor", "view", "drafting", "message", "transaction", "contextmenu",
+  "selection", // feature "selection" (ADR 0043 Errata 2): fires only with `create`'s `selection: true`
 ]);
 
 export function createEmitter(names = EVENTS) {

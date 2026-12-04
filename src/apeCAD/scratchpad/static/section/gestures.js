@@ -5,7 +5,24 @@
 // No DOM, no module-scope state.
 //
 // ctx: {v2, tool(), scene(), params, selectedIds, pts(), barIds(), clearPts(), clearBars(),
-//       snap(), commit(op), redraw()}
+//       snap(), commit(op), redraw(), byPoints(), commitOps(ops), tell(text, level, code)}
+//
+// By points (feature "modify", ADR 0043 Errata 2, Proposed (prototype); `byPoints()` true): a
+// hoop or crosstie pick off every bar is a point, a seat; the commit places a bar of the bar size
+// at each seat and ties them in ONE transaction (`{"$created": k}` refers to the k-th op's bar).
+
+import { barDiameterMm } from "./transport.js";
+import { barCentre } from "./selection.js";
+
+// The ops of a tie through `entries` (a bar id, or {pt} a seat): AddBar per seat, then the tie.
+export function seatOps(entries, designation) {
+  const ops = [], refs = [];
+  for (const e of entries) {
+    if (typeof e === "number") refs.push(e);
+    else { refs.push({ $created: ops.length }); ops.push({ op: "AddBar", x_mm: e.pt[0], y_mm: e.pt[1], designation }); }
+  }
+  return { ops, refs };
+}
 
 export function createGestures(ctx) {
   const { params } = ctx;
@@ -31,12 +48,46 @@ export function createGestures(ctx) {
     } else if (tool === "hoop" && barIds.length >= 3) {
       const ids = barIds.slice();
       ctx.clearBars();
-      await ctx.commit({ op: "AddHoop", bar_ids: ids, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), hooks: String(params.hooks || "135") });
+      const hoop = { op: "AddHoop", bar_ids: ids, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), hooks: String(params.hooks || "135") };
+      if (ids.every((e) => typeof e === "number")) await ctx.commit(hoop);
+      else await placeTie(ids, (refs) => ({ ...hoop, bar_ids: refs }), "Hoop");
     }
   }
 
+  // A tie with seats: its new bars and itself in one transaction, then what was placed, said.
+  async function placeTie(entries, tie, name) {
+    const bar = String(params.designation || "Ø16"), { ops, refs } = seatOps(entries, bar);
+    const res = await ctx.commitOps([...ops, tie(refs)]);
+    if (!res?.ok) return;
+    const n = ops.length, all = entries.length, ring = String(params.hoop_designation || "Ø10");
+    const bars = n === 1 ? `1 ${name === "Hoop" ? "corner " : ""}bar ${bar}` : `${n} ${name === "Hoop" ? "corner " : ""}bars ${bar}`;
+    ctx.tell(n === all ? `${name} ${ring} placed with ${bars}` : `${name} ${ring} placed on ${all} bars, with ${bars} new`, "info", "PLACED");
+  }
+
+  // What a hoop or crosstie pick is: a bar's id, a seat {pt} (by points), or null.
+  function pickOf(pt, hit, snap) {
+    const barId = hit?.kind === "Bar" ? hit.id : snap?.kind === "bar" ? snap.id : null;
+    if (barId != null) return barId;
+    return ctx.byPoints?.() ? { pt: [pt[0], pt[1]] } : null;
+  }
+  const sameSeat = (a, b) => {
+    if (typeof a === "number" || typeof b === "number") return a === b;
+    const r = barDiameterMm(params.designation) / 2;
+    return Math.hypot(a.pt[0] - b.pt[0], a.pt[1] - b.pt[1]) <= r;
+  };
+
+  // The rubber band of a hoop or crosstie in progress: its path to the cursor, its seats' bars.
+  function ghost(tool, cursor) {
+    const entries = ctx.barIds();
+    if ((tool !== "hoop" && tool !== "crosstie") || !entries.length || !ctx.byPoints?.()) return undefined;
+    const at = entries.map((e) => (typeof e === "number" ? barCentre(ctx.scene(), e) : e.pt)).filter(Boolean);
+    const d = barDiameterMm(params.designation);
+    return { polyline: [...at, cursor], bars: entries.filter((e) => typeof e !== "number").map((e) => ({ centre: e.pt, diameter_mm: d })) };
+  }
+
   async function pointInput(pt, hit, typed) {
-    const tool = ctx.tool(), scene = ctx.scene(), snap = ctx.snap(), pts = ctx.pts(), barIds = ctx.barIds();
+    const tool = ctx.tool(), scene = ctx.scene(), pts = ctx.pts(), barIds = ctx.barIds();
+    const snap = typed && ctx.byPoints?.() ? null : ctx.snap(); // by points, a typed point is not the cursor's
     if (ctx.v2 && (await ctx.v2.point(tool, pt, typed ? ctx.v2.hitAt(pt) : hit))) { ctx.redraw(); return; }
     if (tool === "select") {
       ctx.selectedIds.clear();
@@ -95,25 +146,27 @@ export function createGestures(ctx) {
         await ctx.commit({ op: "AddBarsAlongEdge", face_id: faceId, edge_index: Number(edgeIdx), designation: String(params.designation || "Ø16"), count: Number(params.count || 4) });
       }
     } else if (tool === "hoop") {
-      const barId = hit?.kind === "Bar" ? hit.id : snap?.kind === "bar" ? snap.id : null;
+      const barId = pickOf(pt, hit, snap);
       if (barId != null) {
-        if (barIds.length >= 3 && barIds[0] === barId) await commit(tool);
-        else if (!barIds.includes(barId)) barIds.push(barId);
+        if (barIds.length >= 3 && sameSeat(barIds[0], barId)) await commit(tool);
+        else if (!barIds.some((e) => sameSeat(e, barId))) barIds.push(barId);
       }
       ctx.redraw();
     } else if (tool === "crosstie") {
-      const barId = hit?.kind === "Bar" ? hit.id : snap?.kind === "bar" ? snap.id : null;
-      if (barId != null && !barIds.includes(barId)) {
+      const barId = pickOf(pt, hit, snap);
+      if (barId != null && !barIds.some((e) => sameSeat(e, barId))) {
         barIds.push(barId);
         if (barIds.length >= 2) {
           const [a, b] = barIds;
           ctx.clearBars();
-          await ctx.commit({ op: "AddCrosstie", bar_a_id: a, bar_b_id: b, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), hooks: String(params.crosstie_hooks || "135-135") });
+          const tie = { op: "AddCrosstie", bar_a_id: a, bar_b_id: b, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), hooks: String(params.crosstie_hooks || "135-135") };
+          if (typeof a === "number" && typeof b === "number") await ctx.commit(tie);
+          else await placeTie([a, b], (refs) => ({ ...tie, bar_a_id: refs[0], bar_b_id: refs[1] }), "Crosstie");
         }
       }
       ctx.redraw();
     }
   }
 
-  return { pointInput, commit };
+  return { pointInput, commit, ghost };
 }

@@ -90,7 +90,7 @@ export function createOsnap(ctx) {
       if (Math.hypot(fs[0] - sp[0], fs[1] - sp[1]) <= SNAP_PX) return (last = { point: pts[0].slice(), raw, snapped: true, kind: "vertex", closes: true, id: null, target_id: null, edge_index: null, mode: null, refs: [], guides: [], polar: null, rejected: null, asking });
     }
     const from = asked ? asked.from : n ? pts[n - 1] : null;
-    const barR = asked ? asked.barR : tool === "bar" || tool === "bar-row" ? barDiameterMm(params.designation) / 2 : null;
+    const barR = asked ? asked.barR : ctx.barR?.() ?? (tool === "bar" || tool === "bar-row" ? barDiameterMm(params.designation) / 2 : null); // ctx.barR: a bar being stretched
     const grid = params.gridSnap ? params.gridStepMm : null;
     const r = resolvePoint({
       cursor: raw, scale: view.scale, geo: geometry(), osnap: asking && aids.osnap.on, modes: new Set(aids.osnap.modes),

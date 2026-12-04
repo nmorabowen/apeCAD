@@ -39,6 +39,8 @@ const NAMES = {
   select: "Select", rect: "Rectangle", polygon: "Polygon", opening: "Opening", circle: "Circle", hole: "Hole",
   "wall-chain": "Wall chain", "wall-leg": "Wall leg", cover: "Cover", bar: "Bar", "bar-row": "Bar row",
   "bars-edge": "Edge bars", hoop: "Hoop", crosstie: "Crosstie", delete: "Delete",
+  // Feature "modify" (ADR 0043 Errata 2): the modify commands, and a grip's Stretch.
+  move: "Move", copy: "Copy", rotate: "Rotate", mirror: "Mirror", erase: "Erase", array: "Array", stretch: "Stretch",
 };
 export const toolName = (tool) => NAMES[tool] ?? String(tool);
 
@@ -52,7 +54,7 @@ export const minPoints = (tool) => MULTI[tool] ?? 0;
 export const closesOnFirst = (tool, count) => tool !== "hoop" && isMultiPoint(tool) && count >= MULTI[tool];
 
 // Tools whose next point is a segment from the last one: ortho and direct distances act on them.
-const SEGMENT = new Set(["polygon", "opening", "hole", "wall-chain", "wall-leg", "bar-row", "circle"]);
+const SEGMENT = new Set(["polygon", "opening", "hole", "wall-chain", "wall-leg", "bar-row", "circle", "move", "copy", "rotate", "mirror", "array", "stretch"]);
 export const takesOrtho = (tool, count) => SEGMENT.has(tool) && count >= 1;
 
 // #438: the point a cursor at screen point `sp` gives the active tool. A multi-point tool's first
@@ -266,6 +268,10 @@ export function routeKey(evt, ctx) {
   if (mod && key.toLowerCase() === "z") { prevent(); if (evt.shiftKey) ctx.redo(); else ctx.undo(); return; }
   if (mod && key.toLowerCase() === "y") { prevent(); ctx.redo(); return; }
   if (key === "Escape" && target !== ctx.cmdInput) { ctx.cancel(); return; } // the command line's is `commandKey`'s
+  // Feature "selection" (ADR 0043 Errata 2): Ctrl+A selects all, Shift+Space cycles the objects
+  // under the cursor; absent from `ctx`, the keys act as API 4.
+  if (mod && key.toLowerCase() === "a" && typeof ctx.selectAll === "function" && !field) { prevent(); ctx.selectAll(); return; }
+  if (key === " " && evt.shiftKey && !field && typeof ctx.cycle === "function" && ctx.cycle()) { prevent(); return; }
   if (field) return; // the command line's Enter/Space are `commandKey`'s; the rest edit text
   if (tag === "BUTTON" && (key === "Enter" || key === " ")) return; // a focused button presses itself
   if (key === "Enter" || key === " ") { prevent(); ctx.finish(); return; }

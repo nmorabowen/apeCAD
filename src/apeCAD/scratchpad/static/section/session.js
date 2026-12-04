@@ -5,6 +5,7 @@
 // it never reads the client's DOM or regexes its text. No DOM, no module-scope state.
 
 import { isMultiPoint, minPoints, takesOrtho, toolName, toolPrompt } from "./drafting.js";
+import { MODIFY_TOOLS } from "./modify.js";
 import { TOOLS_V2 } from "./tools-v2.js";
 
 export const TOOLS_V1 = Object.freeze([
@@ -23,30 +24,41 @@ const OPTIONS = {
   "wall-chain": [THICKNESS, UNDO], "wall-leg": [THICKNESS, UNDO],
   rect: [UNDO], circle: [UNDO], "bar-row": [UNDO], hoop: [UNDO], crosstie: [UNDO],
 };
-export const toolOptions = (tool) => OPTIONS[tool] ?? [];
+// Feature "modify" (ADR 0043 Errata 2): a hoop by points closes with `c` as a polygon does.
+const MODIFY_OPTIONS = { hoop: [CLOSE, UNDO] };
+export const toolOptions = (tool, modify = false) => (modify && MODIFY_OPTIONS[tool]) || OPTIONS[tool] || [];
 
 // What a person picks: bars for a hoop or crosstie, objects for cover, delete and edge bars.
 const PICKS = new Set(["hoop", "crosstie", "cover", "delete", "bars-edge", "select"]);
 
-// `commands()`: every tool but Select (`cancel()` is Select), in toolbar order.
-export function commandList(version) {
-  return (version === 2 ? TOOLS_V2 : TOOLS_V1)
+// `commands()`: every tool but Select (`cancel()` is Select), in toolbar order; with feature
+// "modify", the modify commands after them.
+export function commandList(version, modify = false) {
+  return [...(version === 2 ? TOOLS_V2 : TOOLS_V1), ...(modify ? MODIFY_TOOLS : [])]
     .filter(([id]) => id !== "select")
-    .map(([name, title]) => ({ name, title, options: toolOptions(name).map((o) => ({ ...o })) }));
+    .map(([name, title]) => ({ name, title, options: toolOptions(name, modify).map((o) => ({ ...o })) }));
 }
 
-export const knownCommand = (version, name) => (version === 2 ? TOOLS_V2 : TOOLS_V1).some(([id]) => id === name);
+export const knownCommand = (version, name, modify = false) => [...(version === 2 ? TOOLS_V2 : TOOLS_V1), ...(modify ? MODIFY_TOOLS : [])].some(([id]) => id === name);
 
 // The `prompt` event: the step `text` the client shows (`step` without the tool's name before
 // the colon), what it expects next, the options it takes now, and the points in so far (`points`
 // a count; `pointsMm` the placed points, mm, of a point tool: a host's tracking needs no copy).
 // `expects` is none, pick, point, point-or-distance, or length (a value asked for, e.g. a
 // wall's thickness after a typed `t`: a bare number is that length, not a distance).
-export function promptPayload({ tool, count, params, unit, text = null, pts = [], expects = null }) {
-  const full = text ?? toolPrompt(tool, count, params, unit);
+// `own`: a modify command's own {text, expects, options} (feature "modify"); `modify`: the
+// feature is on (a hoop's `c`).
+export function promptPayload({ tool, count, params, unit, text = null, pts = [], expects = null, own = null, modify = false }) {
+  const full = text ?? own?.text ?? toolPrompt(tool, count, params, unit);
   const colon = full.indexOf(": ");
   const step = colon > 0 && full.startsWith(toolName(tool)) ? full.slice(colon + 2) : full;
-  const options = toolOptions(tool).filter((o) => o.key !== "u" || count > 0).filter((o) => o.key !== "c" || count >= minPoints(tool));
+  if (own) {
+    return {
+      command: tool, title: toolName(tool), text: full, step, expects: expects ?? own.expects, options: own.options.map((o) => ({ ...o })),
+      inProgress: count > 0, points: count, pointsMm: pts.map((p) => [p[0], p[1]]), canFinish: true,
+    };
+  }
+  const options = toolOptions(tool, modify).filter((o) => o.key !== "u" || count > 0).filter((o) => o.key !== "c" || count >= minPoints(tool));
   return {
     command: tool === "select" ? null : tool,
     title: toolName(tool),
@@ -85,4 +97,21 @@ export function checkOps(ops, opts) {
   const label = opts?.label;
   if (label !== undefined && label !== null && (typeof label !== "string" || label.length > 200)) return "applyOps: label must be a string of at most 200 characters";
   return null;
+}
+
+// API 5's `input(value)`: a typed line (empty: finish), `{point: [x, y]}` (mm) a point given as
+// typed, `{option: key}` one of the prompt's options. Moved out of `apecad-section.js` unchanged.
+export async function readInput(value, { finish, submit, point }) {
+  if (typeof value === "string") {
+    if (value.trim() === "") await finish();
+    else await submit(value);
+    return { ok: true };
+  }
+  const pt = value?.point;
+  if (Array.isArray(pt) && pt.length === 2 && pt.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    await point([pt[0], pt[1]]);
+    return { ok: true };
+  }
+  if (typeof value?.option === "string" && /^[a-z]+$/i.test(value.option)) { await submit(value.option); return { ok: true }; }
+  return { ok: false, status: 422, error: { code: "INVALID_ARGUMENT", message: "input takes a typed line, {point: [x_mm, y_mm]} or {option: key}" } };
 }

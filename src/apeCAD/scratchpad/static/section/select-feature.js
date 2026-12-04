@@ -1,0 +1,88 @@
+// Client API 5 features "selection", "grips" and "modify" (ADR 0043 Errata 2, Proposed
+// (prototype)), wired into the editor: `create(container, {selection: true, ...})` turns them on;
+// without the option the client is API 4's, byte for byte. The selection is the client's own
+// (`select-session.js`), so a host shows it, never computes it: the `selection` event says what a
+// person picked ({ids, items, whole, cause}); `setSelection` and `selectBy` set it for the host
+// and never echo. The modify commands and a grip's Stretch are `modify.js`'s; the paint is
+// `select-paint.js`'s. Every hook here is one call from `apecad-section.js`. No DOM access.
+//
+// ctx: {scene(), view, unit, params, selectedIds, emit(type, payload), tell(text, level, code),
+//       confirm, commit(ops, label), begin(tool), end(ended), tool(), pts(), idle()}
+
+import { createModify, isModify, MODIFY_NAMES, MODIFY_TOOLS } from "./modify.js";
+import { paintSelection } from "./select-paint.js";
+import { createSelectSession } from "./select-session.js";
+import { selectAll } from "./selection.js";
+
+export { isModify, MODIFY_NAMES, MODIFY_TOOLS };
+
+// `create`'s `selection` option: absent or false is API 4; true turns the three features on.
+export function selectionOption(value) {
+  if (value === undefined || value === null || value === false) return false;
+  if (value === true) return true;
+  throw new Error(`APECADSection.create: selection must be true or false, not ${JSON.stringify(value)}`);
+}
+
+export function createSelectFeature(ctx) {
+  let modify = null;
+  const sel = createSelectSession({
+    scene: ctx.scene, view: ctx.view, unit: ctx.unit, selectedIds: ctx.selectedIds,
+    emit: (p) => ctx.emit("selection", p),
+    idle: ctx.idle, picking: () => modify.picking(),
+    grip: (g, sp) => modify.grip(g, sp),
+  });
+  modify = createModify({
+    scene: ctx.scene, view: ctx.view, unit: ctx.unit, sel, pts: ctx.pts, commit: ctx.commit, confirm: ctx.confirm,
+    tell: ctx.tell, begin: ctx.begin, end: ctx.end, tool: ctx.tool,
+  });
+
+  return {
+    sel, modify,
+    owns: (tool) => isModify(tool),
+    // The tool changed: a modify command starts (an Erase with a selection erases at once).
+    switched(tool) { modify.reset(); if (isModify(tool)) modify.start(tool); },
+    prompt: () => modify.prompt(),
+    // A bar being moved snaps to a bar's hoop seats as a bar being placed does.
+    barR() {
+      const g = modify.hot();
+      if (g?.what === "bar") return (Number(ctx.scene().bars?.find((b) => Number(b.entity_id ?? b.id) === g.owner.id)?.diameter_mm) || 16) / 2;
+      return null;
+    },
+    point: (pt) => modify.point(pt),
+    typed: (raw) => modify.typed(raw),
+    finish: () => modify.finish(),
+    // The mouse. Each is true when this feature took the event.
+    down: (sp, evt) => sel.down(sp, evt),
+    move(sp) { return modify.drag(sp) || sel.move(sp); },
+    up: (sp, target) => (modify.dragging() ? (void modify.release(target), true) : sel.up(sp)),
+    pressing: () => sel.press() !== null || modify.dragging(),
+    // A right-click with nothing in progress: the hoop corner grip there, or the object under it
+    // selected first; the `contextmenu` payload's `grip`.
+    context(sp) {
+      const g = sel.contextAt(sp);
+      return g ? { what: g.what, owner_id: g.owner.id, index: g.index, at: g.at.slice() } : null;
+    },
+    removeVertex(grip) {
+      const g = sel.grips().find((x) => x.what === "hoop-corner" && x.owner.id === grip?.owner_id && x.index === grip?.index);
+      if (!g) return Promise.resolve({ ok: false, status: 422, error: { code: "INVALID_ARGUMENT", message: "removeVertex takes a hoop corner grip of the selection, as the contextmenu event gave it" } });
+      return modify.removeVertex(g).then((res) => res ?? { ok: false });
+    },
+    sceneChanged: (before) => sel.sceneChanged(before),
+    pick: () => sel.pick(),
+    cycle: () => sel.cycle(),
+    clear: () => sel.clear(),
+    selectAll: () => sel.set(selectAll(ctx.scene())), // Ctrl+A: a person's, so it emits
+    erase: () => modify.erase(),
+    nounVerb: (name) => modify.nounVerb(name, ctx.params),
+    hot: () => modify.hot(),
+    paint(c2d, { palette, sp, cursor }) {
+      paintSelection(c2d, ctx.view, { scene: ctx.scene(), sel, hot: modify.hot(), preview: modify.preview(cursor), pick: sel.pick(), sp, palette });
+    },
+    // The API 5 methods a host calls.
+    api: {
+      getSelection: () => sel.payload("host"),
+      setSelection: (arg) => sel.setFromHost(arg),
+      selectBy: (by) => sel.selectBy(by),
+    },
+  };
+}

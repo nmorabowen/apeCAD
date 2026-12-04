@@ -12,7 +12,8 @@ export { LENGTH_UNITS, lengthText };
 
 // The API 5 features this client has, frozen in the order they land. `API_VERSION` stays 4
 // until the last one (`annotations`) lands; a host checks for the feature it calls.
-export const API_FEATURES = Object.freeze(["engine", "theme", "osnap"]);
+// "selection", "grips" and "modify" (ADR 0043 Errata 2) are on with `create`'s `selection: true`.
+export const API_FEATURES = Object.freeze(["engine", "theme", "osnap", "selection", "grips", "modify"]);
 
 const show = (value) => {
   try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
