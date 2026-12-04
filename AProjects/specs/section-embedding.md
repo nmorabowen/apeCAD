@@ -315,6 +315,34 @@ millimetres, and every label that shows one says `mm`; nothing is converted.
   Backspace deletes the selection (not in a text field), F7, F8, F9 as above (anywhere in the
   editor), Esc, Enter, Space as above. Enter or Space on a focused toolbar button presses it.
 
+## Client API 5: a host that draws its own frame (ADR 0043, Proposed (prototype))
+
+Additive behind `API_FEATURES` (frozen; here `["engine", "theme"]`); `API_VERSION` stays 4
+until the last feature lands. Without the options below the client is API 4's.
+
+```js
+const ed = create(container, {
+  version: 2, transport, // transport.transportVersion === 2: one `apply` of `ops` is one transaction
+  chrome: { toolbar: false, sidebar: false, prompt: false, commandLine: false, statusRow: false },
+  keys: "host",          // no key listener, no tabIndex, never takes the focus
+  lengthUnit: "in",      // mm | cm | m | in: prompts, readout, bare typed numbers; storage mm
+  drafting: { gridStepMm: 25, gridOn: true, gridSnap: true, ortho: false },
+  theme: { "--apecad-bg": "#1c2127" },          // roles over the page's --apecad-* roles
+  confirm: async ({ code, title, message, danger }) => true, // EXPLODE_TEMPLATE
+});
+const off = ed.on("prompt", (p) => {});         // prompt command cursor view drafting message transaction contextmenu
+ed.commands(); ed.command("polygon"); await ed.input("0,0"); await ed.input({ point: [100, 0] });
+await ed.input({ option: "c" }); await ed.finish(); ed.cancel();
+ed.getView(); ed.setView({ scale, panX, panY }); ed.fitView();
+ed.getDrafting(); ed.setDrafting({ ortho: true });
+ed.setTheme(DARK_THEME); ed.setTheme(null);    // null: the page's roles only
+await ed.applyOps(ops, { label: "Move 3 bars" }); // one transaction
+```
+
+Payloads are listed in ADR 0043 §3. The view maps a world point (mm) to the canvas as
+`[x * scale + panX, height - (y * scale + panY)]`. `httpTransport(url, {transportVersion: 2})`
+opts into transport v2; `httpTransport(url)` stays v1.
+
 ## Security, CSP, and isolation rules
 
 1. **Zero external URLs:** No file in `static/section/` may contain `https://` or load external scripts, stylesheets, or fonts.

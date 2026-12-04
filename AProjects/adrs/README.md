@@ -52,6 +52,7 @@ Status: `Proposed` → `Accepted` → `Amended` / `Superseded`.
 | [0040](0040-parametric-section-templates.md) | Parametric section templates are composite ops that keep their parameters in the log | Accepted |
 | [0041](0041-section-results-overlay.md) | A read-only results overlay on the section client and the render tool | Accepted |
 | [0042](0042-dxf-import-to-section-seed.md) | DXF import to a section-seed v2: strict, in apeCAD, behind the `dxf` extra | Accepted |
+| [0043](0043-section-client-api-5.md) | Section client API 5: an embeddable drawing engine with events, host keys and themes | Proposed (prototype) |
 
 ## Template
 
