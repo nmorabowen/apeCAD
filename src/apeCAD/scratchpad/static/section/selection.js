@@ -12,9 +12,11 @@
 // nearest the cursor wins (bar > crosstie > hoop > spiral > cover guide > wall leg > face).
 // A ref is `{id, kind}`, kind one of SELECT_KINDS. Pure: no DOM, no module-scope state.
 
+import { annotationLabel, annotationShapes } from "./annotate.js";
 import { lengthText } from "./input-parse.js";
 
-export const SELECT_KINDS = Object.freeze(["bar", "face", "hoop", "crosstie", "leg", "circular", "cover", "template"]);
+// "xline" and "dimension": the Construction layer (feature "annotations", ADR 0043 Errata 3).
+export const SELECT_KINDS = Object.freeze(["bar", "face", "hoop", "crosstie", "leg", "circular", "cover", "template", "xline", "dimension"]);
 
 const idOf = (item) => Number(item?.entity_id ?? item?.id);
 const xy = (p) => (Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])) ? [Number(p[0]), Number(p[1])] : null);
@@ -79,7 +81,7 @@ export function shapesOf(scene) {
     const c = xy(b.centre_mm ?? [b.x_mm, b.y_mm]);
     if (c) out.push({ ref: { id: idOf(b), kind: "bar" }, layer: "bar", disc: { centre: c, radius: (Number(b.diameter_mm) || 16) / 2 } });
   }
-  return out;
+  return [...out, ...annotationShapes(scene)]; // a `line` (infinite) and `segs`
 }
 
 // --- geometry --------------------------------------------------------------------------------
@@ -104,7 +106,7 @@ export function pointInPolygon(pt, ring) {
 const inLoop = (pt, loop) => (loop.ring ? pointInPolygon(pt, loop.ring) : Math.hypot(pt[0] - loop.centre[0], pt[1] - loop.centre[1]) < loop.radius);
 
 // The order marks are drawn in, top first: where two are as near the cursor, the upper wins.
-const HIT_LAYERS = ["bar", "crosstie", "hoop", "circular-tie", "cover", "leg", "void", "steel", "concrete"];
+const HIT_LAYERS = ["bar", "crosstie", "hoop", "circular-tie", "cover", "leg", "dimension", "xline", "void", "steel", "concrete"];
 // Within this many pixels of the cursor a mark counts as "on it": the one on top wins among them.
 const ON_IT_PX = 1.5;
 
@@ -123,6 +125,8 @@ function markDistance(s, sp, world, view, aperture) {
     const c = view.worldToScreen(s.disc.centre);
     d = Math.max(0, Math.hypot(c[0] - sp[0], c[1] - sp[1]) - Math.max(3, s.disc.radius * view.scale));
   } else if (s.segment) d = distToSegment(sp, view.worldToScreen(s.segment[0]), view.worldToScreen(s.segment[1]));
+  else if (s.segs) for (const [a, b] of s.segs) d = Math.min(d, distToSegment(sp, view.worldToScreen(a), view.worldToScreen(b)));
+  else if (s.line) d = Math.abs((world[0] - s.line.p[0]) * -s.line.d[1] + (world[1] - s.line.p[1]) * s.line.d[0]) * view.scale;
   else if (s.circle) {
     const c = view.worldToScreen(s.circle.centre);
     d = Math.abs(Math.hypot(sp[0] - c[0], sp[1] - c[1]) - s.circle.radius * view.scale);
@@ -201,6 +205,8 @@ function extentPoints(s) {
   if (s.disc) return circlePts(s.disc.centre, s.disc.radius);
   if (s.circle) return circlePts(s.circle.centre, s.circle.radius);
   if (s.segment) return [...s.segment];
+  if (s.segs) return s.segs.flat();
+  if (s.line) return []; // infinite: a window never holds it
   if (s.ring) return s.ring;
   const outer = s.loops?.[0];
   if (!outer) return [];
@@ -216,6 +222,8 @@ export function shapeInBox(s, box, mode) {
   if (s.disc) return circleTouchesBox(s.disc.centre, s.disc.radius, box, true);
   if (s.circle) return circleTouchesBox(s.circle.centre, s.circle.radius, box, false);
   if (s.segment) return segmentTouchesBox(s.segment[0], s.segment[1], box);
+  if (s.segs) return s.segs.some(([a, b]) => segmentTouchesBox(a, b, box));
+  if (s.line) { const far = (k) => [s.line.p[0] + s.line.d[0] * k, s.line.p[1] + s.line.d[1] * k]; return segmentTouchesBox(far(-1e9), far(1e9), box); }
   if (s.ring) return ringTouchesBox(s.ring, box);
   return (s.loops ?? []).some((l) => (l.ring ? ringTouchesBox(l.ring, box) : circleTouchesBox(l.centre, l.radius, box, false)));
 }
@@ -272,6 +280,7 @@ export const selectAll = (scene) => normalise(scene, shapesOf(scene).map((s) => 
 const KIND_LISTS = {
   bar: ["bars"], face: ["concrete_faces", "section_faces"], hoop: ["hoops"], crosstie: ["crossties"],
   leg: ["wall_legs"], circular: ["circular_ties"], cover: ["cover_guides"], template: ["templates"],
+  xline: ["construction_lines"], dimension: ["dimensions"],
 };
 
 // Every entity of a kind, one by one (a template's bars and hoops included).
@@ -476,6 +485,7 @@ const KIND_WORDS = {
   bar: ["bar", "bars"], face: ["face", "faces"], hoop: ["hoop", "hoops"], crosstie: ["crosstie", "crossties"],
   leg: ["wall leg", "wall legs"], circular: ["spiral or circular hoop", "spirals or circular hoops"],
   cover: ["cover guide", "cover guides"], template: ["template", "templates"],
+  xline: ["construction line", "construction lines"], dimension: ["dimension", "dimensions"],
 };
 export const kindWord = (kind, n = 1) => (KIND_WORDS[kind] ?? [kind, kind])[n === 1 ? 0 : 1];
 
@@ -497,6 +507,7 @@ export function itemLabel(scene, ref, unit = "mm") {
     case "circular": return `${item.kind === "spiral" ? "Spiral" : "Circular hoop"} ${item.designation}`;
     case "cover": return `Cover guide, ${L(item.cover_mm)} cover`;
     case "template": return `Template: ${String(item.template).replace(/_/g, " ")}`;
+    case "xline": case "dimension": return annotationLabel(scene, ref, unit);
     default: return cap(kindWord(ref.kind));
   }
 }

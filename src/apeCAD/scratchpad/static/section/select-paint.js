@@ -25,6 +25,11 @@ function trace(ctx, view, s, f = (p) => p) {
   else if (s.segment) { ctx.moveTo(...pt(s.segment[0])); ctx.lineTo(...pt(s.segment[1])); }
   else if (s.ring) ring(s.ring);
   else if (s.loops) for (const l of s.loops) (l.ring ? ring(l.ring) : circle(l.centre, l.radius * view.scale));
+  else if (s.segs) for (const [a, b] of s.segs) { ctx.moveTo(...pt(a)); ctx.lineTo(...pt(b)); }
+  else if (s.line) { // an infinite construction line: far enough past the canvas either way
+    const k = (Math.hypot(view.width || 2000, view.height || 2000) * 4) / Math.max(view.scale, 1e-6), q = s.line.p, d = s.line.d;
+    ctx.moveTo(...pt([q[0] - d[0] * k, q[1] - d[1] * k])); ctx.lineTo(...pt([q[0] + d[0] * k, q[1] + d[1] * k]));
+  }
 }
 
 function dashed(ctx, colour, pal, width = 2.5) {

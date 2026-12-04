@@ -10,10 +10,11 @@ import { AID_KEYS } from "./osnap-session.js";
 
 export { LENGTH_UNITS, lengthText };
 
-// The API 5 features this client has, frozen in the order they land. `API_VERSION` stays 4
-// until the last one (`annotations`) lands; a host checks for the feature it calls.
-// "selection", "grips" and "modify" (ADR 0043 Errata 2) are on with `create`'s `selection: true`.
-export const API_FEATURES = Object.freeze(["engine", "theme", "osnap", "selection", "grips", "modify"]);
+// The API 5 features this client has, frozen in the order they land; with the last one
+// (`annotations`, ADR 0043 Errata 3) `API_VERSION` is 5. A host checks for the feature it calls.
+// "selection", "grips", "modify" (Errata 2) and the annotation commands are on with `create`'s
+// `selection: true`; the Construction layer is drawn whenever the document holds annotations.
+export const API_FEATURES = Object.freeze(["engine", "theme", "osnap", "selection", "grips", "modify", "annotations"]);
 
 const show = (value) => {
   try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }

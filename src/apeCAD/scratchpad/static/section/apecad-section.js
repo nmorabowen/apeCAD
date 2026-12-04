@@ -3,6 +3,7 @@
 // Proposed (prototype): `emitter.js`, `embed-options.js`, `session.js`, `section-theme.js`).
 // Zero CDN URLs, no innerHTML, no module-scope DOM access.
 
+import { createLayers } from "./annotate-layer.js";
 import { createViewport, hitTestSection, OVERLAY_TOKENS_DARK, PALETTE_DARK, renderSectionCanvas } from "./canvas2d.js";
 import { chromeOptions, createShell, el, fillPanels, getDoc, mountShell } from "./dom-kit.js";
 import {
@@ -24,7 +25,7 @@ import { createSelectFeature, selectionOption } from "./select-feature.js";
 import { createV2Tools, editVersion, followWithDraft, refusalText, TOOLS_V2 } from "./tools-v2.js";
 import { buildDraftFromScene, httpTransport, mockTransport, normalizeScene, v1DraftOrNull } from "./transport.js";
 
-export const API_VERSION = 4; // 3 adds {version: 2} editing (C5-S4); 4 sync, chrome, setGlyphs (C8a)
+export const API_VERSION = 5; // 3 {version: 2} editing (C5-S4); 4 sync, chrome, setGlyphs (C8a); 5 API_FEATURES (ADR 0043)
 export { API_FEATURES, EVENTS, httpTransport, LENGTH_UNITS, MAX_OVERLAY_PRIMITIVES, mockTransport, OSNAP_MODES, parseInput, parseOverlay, snapPoint2D, THEME_ROLES };
 // The dark roles, as a host's stylesheet would set them (`section.css` ships them too).
 export const DARK_THEME = Object.freeze(themeTokens(PALETTE_DARK, OVERLAY_TOKENS_DARK));
@@ -92,7 +93,8 @@ export function create(container, opts = {}) {
   theme = resolveTheme(readCssTheme(root), hostTheme); // the page's --apecad-* roles, then the host's
 
   const view = createViewport(canvas);
-  const osnap = createOsnap({ view, scene: () => scene, params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), tracked: () => { followCursor(); redraw(); }, barR: () => feature?.barR() ?? null });
+  const layers = createLayers(() => scene); // feature "annotations": the Construction layer shown or hidden
+  const osnap = createOsnap({ view, scene: () => layers.shown(), params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), tracked: () => { followCursor(); redraw(); }, barR: () => feature?.barR() ?? null });
   osnap.set(createAids, params, params.ortho === true && opts.drafting?.ortho === true);
   const v2 = version === 2 ? createV2Tools({
     getScene: () => scene, params, selectedIds, applyOp: (op) => commit([op]),
@@ -112,7 +114,7 @@ export function create(container, opts = {}) {
   });
   // Features "selection", "grips", "modify" (ADR 0043 Errata 2): on with `selection: true` only.
   const feature = selecting ? createSelectFeature({
-    scene: () => scene, view, unit, params, selectedIds, emit: (t, p) => events.emit(t, p), tell: (...a) => tell(...a), confirm,
+    scene: () => layers.shown(), view, unit, params, selectedIds, emit: (t, p) => events.emit(t, p), tell: (...a) => tell(...a), confirm, snap: () => snapState,
     commit: (ops, label) => (grouped() ? applyOps(ops, { label }) : applyOp(ops.length === 1 ? ops[0] : ops)),
     begin: (tool) => switchTool(tool, "cancelled"), end: (ended) => switchTool("select", ended), tool: () => activeTool,
     pts: () => gesturePts, idle: () => activeTool === "select" && gestureCount() === 0 && !readOnly && !osnap.asking(), // a host's getPoint takes the click
@@ -129,6 +131,7 @@ export function create(container, opts = {}) {
       drawMarkers: overlay.active ? (ctx, v) => overlay.paint(ctx, v, "markers") : null, // over the ink (C8b)
       drawGlyphs: centroid ? (ctx, v) => paintCentroid(ctx, v, centroid, pal) : null, // over the section ink (C8b)
     });
+    if (canvas.getContext) layers.paint(canvas.getContext("2d"), view, { palette: pal, unit, preview: feature?.annPreview(snapState?.point ?? null) ?? null });
     if (feature && canvas.getContext) feature.paint(canvas.getContext("2d"), { palette: pal, sp: cursorSp, cursor: snapState?.point ?? null });
     if (osnap.active() && canvas.getContext) paintOsnap(canvas.getContext("2d"), view, { state: snapState, acquired: osnap.acquired(), sp: cursorSp, tip: osnap.tip(snapState), palette: pal });
     updateStatusAndProps();
@@ -558,11 +561,11 @@ export function create(container, opts = {}) {
     getView: () => viewOf(view),
     setView(patch) { applyViewPatch(view, patch); followCursor(); redraw(); return viewOf(view); },
     getDrafting, setDrafting, setTheme,
-    // Feature "osnap" (ADR 0043 Errata 1): a host's one point, a one-shot override, and its
-    // construction lines to snap to until they are document entities (feature "annotations").
+    // Feature "osnap" (ADR 0043 Errata 1): a host's one point and a one-shot override. Feature
+    // "annotations" (Errata 3): the Construction layer shown or hidden (view state).
     getPoint: (o) => { const p = osnap.getPoint(o); followCursor(); redraw(); return p; },
     osnapOverride(text) { const m = osnap.setOverride(text); if (m !== undefined) { followCursor(); redraw(); } return m === undefined ? { ok: false } : { ok: true, override: m }; },
-    setConstructionLines(lines) { osnap.setLines(lines); followCursor(); redraw(); },
+    getLayers: () => layers.get(), setLayers(patch) { const out = layers.set(patch); followCursor(); redraw(); return out; },
     getTheme: () => themeTokens(theme.palette, theme.overlay),
     // Features "selection", "grips", "modify" (ADR 0043 Errata 2), with `selection: true`.
     ...(feature ? {

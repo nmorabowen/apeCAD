@@ -23,13 +23,15 @@ function host() {
     bars: [corner(2, -150, -250), corner(4, -188, -188), corner(5, 188, -188), corner(6, 188, 188), corner(7, -188, 188)],
     hoops: [{ entity_id: 9, bar_ids: [4, 5, 6, 7], diameter_mm: 12 }],
   };
+  const extra = {}; // what a test adds to the scene (the Construction layer)
   const send = async (req) => {
     if (req.action === "apply") applies.push(...(req.ops ?? [req.op]));
     if (req.action === "draft") return { ok: true, status: 200, revision: 1, draft: { schema: "apeCAD.section-draft", version: 2 } };
-    return { ok: true, status: 200, revision: 1 + applies.length, scene: JSON.parse(JSON.stringify(scene)) };
+    return { ok: true, status: 200, revision: 1 + applies.length, scene: JSON.parse(JSON.stringify({ ...scene, ...extra })) };
   };
   send.transportVersion = 2;
   send.applies = applies;
+  send.extra = extra;
   return send;
 }
 
@@ -186,14 +188,22 @@ test("object snap tracking: a hovered bar centre is acquired, the cursor aligns 
   assert.equal(m.cursor().tracking, null);
 });
 
-test("construction lines a host gives are snapped to (until they are document entities)", async () => {
-  const m = await mount({ drafting: { osnap: { on: true, modes: ["intersection"] } } });
-  m.ed.setConstructionLines([{ through: [0, -210], angle: 0 }]);
+test("the document's construction lines and dimensions are snapped to (feature annotations; setConstructionLines is gone)", async () => {
+  const m = await mount({ drafting: { osnap: { on: true, modes: ["intersection", "endpoint"] } } });
+  m.transport.extra.construction_lines = [{ entity_id: 30, through_mm: [0, -210], angle_deg: 0 }];
+  m.transport.extra.dimensions = [{ entity_id: 31, kind: "linear", axis: "x", a_mm: [-200, -300], b_mm: [200, -300], at_mm: [0, -360], value_mm: 400 }];
+  await m.ed.sync();
   m.ed.command("bar");
   m.move([-196, -207]);
   assert.equal(m.cursor().snap.mode, "intersection");
   near(m.cursor().world, [-200, -210]);
-  assert.throws(() => m.ed.setConstructionLines([{ through: [0], angle: 0 }]), /setConstructionLines takes/);
+  m.move([197, -357]);
+  assert.equal(m.cursor().snap.mode, "endpoint"); // the dimension line's end
+  near(m.cursor().world, [200, -360]);
+  assert.equal(m.ed.setConstructionLines, undefined);
+  m.ed.setLayers({ construction: false }); // hidden: nothing of the layer is snapped to
+  m.move([-196, -207]);
+  assert.notEqual(m.cursor().snap?.mode, "intersection");
 });
 
 test("getPoint: a host's point resolved by the same snaps (hoop seats with barDiameterMm), typed, or cancelled", async () => {

@@ -5,6 +5,7 @@
 // it never reads the client's DOM or regexes its text. No DOM, no module-scope state.
 
 import { isMultiPoint, minPoints, takesOrtho, toolName, toolPrompt } from "./drafting.js";
+import { ANNOTATE_OPTIONS, ANNOTATE_TOOLS } from "./annotate-session.js";
 import { MODIFY_TOOLS } from "./modify.js";
 import { TOOLS_V2 } from "./tools-v2.js";
 
@@ -26,20 +27,20 @@ const OPTIONS = {
 };
 // Feature "modify" (ADR 0043 Errata 2): a hoop by points closes with `c` as a polygon does.
 const MODIFY_OPTIONS = { hoop: [CLOSE, UNDO] };
-export const toolOptions = (tool, modify = false) => (modify && MODIFY_OPTIONS[tool]) || OPTIONS[tool] || [];
+export const toolOptions = (tool, modify = false) => (modify && (MODIFY_OPTIONS[tool] || ANNOTATE_OPTIONS[tool])) || OPTIONS[tool] || [];
 
 // What a person picks: bars for a hoop or crosstie, objects for cover, delete and edge bars.
 const PICKS = new Set(["hoop", "crosstie", "cover", "delete", "bars-edge", "select"]);
 
 // `commands()`: every tool but Select (`cancel()` is Select), in toolbar order; with feature
-// "modify", the modify commands after them.
+// "modify", the modify commands after them, then the Construction layer's (feature "annotations").
 export function commandList(version, modify = false) {
-  return [...(version === 2 ? TOOLS_V2 : TOOLS_V1), ...(modify ? MODIFY_TOOLS : [])]
+  return [...(version === 2 ? TOOLS_V2 : TOOLS_V1), ...(modify ? [...MODIFY_TOOLS, ...ANNOTATE_TOOLS] : [])]
     .filter(([id]) => id !== "select")
     .map(([name, title]) => ({ name, title, options: toolOptions(name, modify).map((o) => ({ ...o })) }));
 }
 
-export const knownCommand = (version, name, modify = false) => [...(version === 2 ? TOOLS_V2 : TOOLS_V1), ...(modify ? MODIFY_TOOLS : [])].some(([id]) => id === name);
+export const knownCommand = (version, name, modify = false) => [...(version === 2 ? TOOLS_V2 : TOOLS_V1), ...(modify ? [...MODIFY_TOOLS, ...ANNOTATE_TOOLS] : [])].some(([id]) => id === name);
 
 // The `prompt` event: the step `text` the client shows (`step` without the tool's name before
 // the colon), what it expects next, the options it takes now, and the points in so far (`points`

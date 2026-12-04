@@ -5,6 +5,7 @@
 // once a host sets `osnap`, `polar` or `otrack` (or asks `getPoint`); before that the client
 // snaps as API 4 (`drafting.js::cursorPoint`), byte for byte. No DOM, no module-scope state.
 
+import { snapLines } from "./annotate.js";
 import { closesOnFirst, takesOrtho } from "./drafting.js";
 import { lengthText, parseInput, parseLengthMm, SNAP_PX } from "./input-parse.js";
 import { DEFAULT_OSNAP_MODES, dist, geometryOf, OSNAP_MODE_NAMES, overrideOf, resolvePoint, snapLabel } from "./osnap.js";
@@ -59,11 +60,12 @@ export function aidsPatch(value, where = "drafting") {
 // ctx: {view, scene(), params, tool(), pts(), unit, tell(text, level, code), redraw()}.
 export function createOsnap(ctx) {
   const aids = { osnap: { on: true, modes: [...DEFAULT_OSNAP_MODES] }, polar: { on: false, incrementDeg: 45 }, otrack: false };
-  let on = false, override = null, acquired = [], held = null, pending = null, asked = null, xlines = [], cache = null, last = null;
+  let on = false, override = null, acquired = [], held = null, pending = null, asked = null, cache = null, last = null;
 
+  // The scene's construction lines are snapped to (feature "annotations": document entities).
   const geometry = () => {
     const scene = ctx.scene();
-    if (!cache || cache.scene !== scene || cache.xlines !== xlines) cache = { scene, xlines, geo: geometryOf(scene, xlines) };
+    if (!cache || cache.scene !== scene) cache = { scene, geo: geometryOf(scene, snapLines(scene)) };
     return cache.geo;
   };
   const stopAcquire = () => { if (pending) clearTimeout(pending.timer); pending = null; };
@@ -217,16 +219,9 @@ export function createOsnap(ctx) {
     return new Promise((resolve) => { asked = { from: opts.from ? opts.from.slice() : null, barR: d ? d / 2 : null, resolve }; });
   }
 
-  function setLines(lines) {
-    if (!Array.isArray(lines) || lines.some((l) => !l || !isPt(l.through) || typeof l.angle !== "number" || !Number.isFinite(l.angle))) {
-      throw bad("setConstructionLines", `takes a list of {through: [x_mm, y_mm], angle (degrees)}, not ${show(lines)}`);
-    }
-    xlines = lines.map((l, i) => ({ id: l.id ?? i, through: l.through.slice(), angle: l.angle }));
-  }
-
   return {
     active: () => on || asked !== null, on: () => on, aids: () => aids, acquired: () => acquired, set, drafting, resolve, payload, tip,
-    click, typed, getPoint, setLines, reset, given: (pt) => (asked ? (override = null, answer(taken(null, pt, true)), true) : false),
+    click, typed, getPoint, reset, given: (pt) => (asked ? (override = null, answer(taken(null, pt, true)), true) : false),
     taken: () => { override = null; }, asking: () => asked !== null, // a host's getPoint is pending
     // The patch an F-key toggle makes: F3 the running snap, F10 polar, F11 object snap tracking.
     toggled: (name) => (name === "osnap" ? { osnap: { on: !aids.osnap.on } } : name === "polar" ? { polar: { on: !aids.polar.on } } : { otrack: !aids.otrack }), cancelPoint: () => (asked ? (reset(), answer(null), true) : false),

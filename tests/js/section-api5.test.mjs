@@ -61,9 +61,9 @@ function mount(opts = {}) {
   return { ed, root, canvas, container, listeners, heard, fire, of: (type) => heard.filter(([t]) => t === type).map(([, p]) => p) };
 }
 
-test("API 5 is additive: API_VERSION stays 4 and API_FEATURES lists engine, theme, osnap, then selection, grips, modify, frozen", () => {
-  assert.equal(API_VERSION, 4);
-  assert.deepEqual([...API_FEATURES], ["engine", "theme", "osnap", "selection", "grips", "modify"]); // Errata 1, Errata 2
+test("API 5 is additive: API_VERSION is 5 once API_FEATURES lists engine, theme, osnap, selection, grips, modify, then annotations, frozen", () => {
+  assert.equal(API_VERSION, 5); // Errata 3: the last feature landed
+  assert.deepEqual([...API_FEATURES], ["engine", "theme", "osnap", "selection", "grips", "modify", "annotations"]); // Errata 1, 2, 3
   assert.ok(Object.isFrozen(API_FEATURES));
   assert.deepEqual([...EVENTS], ["prompt", "command", "cursor", "view", "drafting", "message", "transaction", "contextmenu", "selection"]);
 });

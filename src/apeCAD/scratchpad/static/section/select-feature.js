@@ -7,14 +7,17 @@
 // `select-paint.js`'s. Every hook here is one call from `apecad-section.js`. No DOM access.
 //
 // ctx: {scene(), view, unit, params, selectedIds, emit(type, payload), tell(text, level, code),
-//       confirm, commit(ops, label), begin(tool), end(ended), tool(), pts(), idle()}
+//       confirm, commit(ops, label), begin(tool), end(ended), tool(), pts(), idle(), snap()}
+// Feature "annotations" (ADR 0043 Errata 3) rides on it: the Construction layer's commands
+// (`annotate-session.js`) are owned here as the modify commands are.
 
+import { ANNOTATE_TOOLS, createAnnotate, isAnnotate } from "./annotate-session.js";
 import { createModify, isModify, MODIFY_NAMES, MODIFY_TOOLS } from "./modify.js";
 import { paintSelection } from "./select-paint.js";
 import { createSelectSession } from "./select-session.js";
 import { selectAll } from "./selection.js";
 
-export { isModify, MODIFY_NAMES, MODIFY_TOOLS };
+export { ANNOTATE_TOOLS, isAnnotate, isModify, MODIFY_NAMES, MODIFY_TOOLS };
 
 // `create`'s `selection` option: absent or false is API 4; true turns the three features on.
 export function selectionOption(value) {
@@ -35,22 +38,25 @@ export function createSelectFeature(ctx) {
     scene: ctx.scene, view: ctx.view, unit: ctx.unit, sel, pts: ctx.pts, commit: ctx.commit, confirm: ctx.confirm,
     tell: ctx.tell, begin: ctx.begin, end: ctx.end, tool: ctx.tool,
   });
+  const ann = createAnnotate({ scene: ctx.scene, view: ctx.view, unit: ctx.unit, pts: ctx.pts, commit: ctx.commit, tell: ctx.tell, end: ctx.end, tool: ctx.tool, snap: ctx.snap });
+  const mine = () => isAnnotate(ctx.tool());
 
   return {
     sel, modify,
-    owns: (tool) => isModify(tool),
+    owns: (tool) => isModify(tool) || isAnnotate(tool),
     // The tool changed: a modify command starts (an Erase with a selection erases at once).
-    switched(tool) { modify.reset(); if (isModify(tool)) modify.start(tool); },
-    prompt: () => modify.prompt(),
+    switched(tool) { modify.reset(); ann.reset(); if (isModify(tool)) modify.start(tool); if (isAnnotate(tool)) ann.start(tool); },
+    prompt: () => (mine() ? ann.prompt() : modify.prompt()),
+    annPreview: (cursor) => ann.preview(cursor),
     // A bar being moved snaps to a bar's hoop seats as a bar being placed does.
     barR() {
       const g = modify.hot();
       if (g?.what === "bar") return (Number(ctx.scene().bars?.find((b) => Number(b.entity_id ?? b.id) === g.owner.id)?.diameter_mm) || 16) / 2;
       return null;
     },
-    point: (pt) => modify.point(pt),
-    typed: (raw) => modify.typed(raw),
-    finish: () => modify.finish(),
+    point: (pt) => (mine() ? ann.point(pt) : modify.point(pt)),
+    typed: (raw) => (mine() ? ann.typed(raw) : modify.typed(raw)),
+    finish: () => (mine() ? ann.finish() : modify.finish()),
     // The mouse. Each is true when this feature took the event.
     down: (sp, evt) => sel.down(sp, evt),
     move(sp) { return modify.drag(sp) || sel.move(sp); },

@@ -41,6 +41,9 @@ const NAMES = {
   "bars-edge": "Edge bars", hoop: "Hoop", crosstie: "Crosstie", delete: "Delete",
   // Feature "modify" (ADR 0043 Errata 2): the modify commands, and a grip's Stretch.
   move: "Move", copy: "Copy", rotate: "Rotate", mirror: "Mirror", erase: "Erase", array: "Array", stretch: "Stretch",
+  // Feature "annotations" (ADR 0043 Errata 3): the Construction layer's commands.
+  xline: "Construction line", offset: "Offset", dist: "Distance", measuregeom: "Measure",
+  dimlinear: "Linear dimension", dimaligned: "Aligned dimension", dimradius: "Radius dimension", dimdiameter: "Diameter dimension",
 };
 export const toolName = (tool) => NAMES[tool] ?? String(tool);
 
@@ -54,7 +57,7 @@ export const minPoints = (tool) => MULTI[tool] ?? 0;
 export const closesOnFirst = (tool, count) => tool !== "hoop" && isMultiPoint(tool) && count >= MULTI[tool];
 
 // Tools whose next point is a segment from the last one: ortho and direct distances act on them.
-const SEGMENT = new Set(["polygon", "opening", "hole", "wall-chain", "wall-leg", "bar-row", "circle", "move", "copy", "rotate", "mirror", "array", "stretch"]);
+const SEGMENT = new Set(["polygon", "opening", "hole", "wall-chain", "wall-leg", "bar-row", "circle", "move", "copy", "rotate", "mirror", "array", "stretch", "xline", "dist", "measuregeom", "dimlinear", "dimaligned"]);
 export const takesOrtho = (tool, count) => SEGMENT.has(tool) && count >= 1;
 
 // #438: the point a cursor at screen point `sp` gives the active tool. A multi-point tool's first

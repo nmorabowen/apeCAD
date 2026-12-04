@@ -7,6 +7,8 @@
 // in that order (`resolvePoint`). Pure: points in mm, the view's scale (px per mm) for the
 // apertures. No DOM, no module-scope state.
 
+import { snapSegments } from "./annotate.js";
+
 // The modes, in AutoCAD's order, with what a person reads and the typed override (`input("END")`).
 export const OSNAP_MODES = Object.freeze([
   ["endpoint", "Endpoint", "END"], ["midpoint", "Midpoint", "MID"], ["center", "Center", "CEN"],
@@ -76,7 +78,8 @@ const ringOf = (r) => {
 const idOf = (o) => o?.entity_id ?? o?.id ?? null;
 const barCentre = (b, pts) => xy(b.centre_mm) ?? xy([b.x_mm, b.y_mm]) ?? (b.point_id != null ? pts.get(b.point_id) ?? null : null);
 
-// The snappable geometry of a client scene, plus construction lines `{through, angle}` (degrees):
+// The snappable geometry of a client scene, plus construction lines `{through, angle}` (degrees;
+// the scene's own, feature "annotations", come through `osnap-session.js`) and its dimensions:
 // {segs [{a, b, ref}], circles [{c, r, ref}], lines [{p, d, ref}], ends [pt], endRefs, bars
 // [{c, r, ref}], guides [{ring, ref}], hoops [{corners, tie, ref}]}. A `ref` names what a snap
 // came from: {kind, id, edge_index} (a face's boundary edge carries its index).
@@ -93,6 +96,7 @@ export function geometryOf(scene, xlines = []) {
     for (const p of r) { geo.ends.push(p); geo.endRefs.push(ref); }
   };
   const circle = (c, r, ref) => { if (c && r > 0) geo.circles.push({ c, r, ref }); };
+  for (const seg of snapSegments(scene)) ring([seg.a, seg.b], seg.ref, false); // dimensions (ADR 0044)
   const pts = new Map();
   for (const p of list(scene, "points")) {
     const at = xy(p.position) ?? xy([p.x_mm, p.y_mm]);
