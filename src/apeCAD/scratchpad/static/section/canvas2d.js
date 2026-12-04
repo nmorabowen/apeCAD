@@ -202,6 +202,18 @@ function strokeSegment(ctx, view, [s, e]) {
   ctx.stroke();
 }
 
+// An open polyline (a crosstie's hooked centreline); a bare segment when there is no path.
+function strokeTie(ctx, view, e) {
+  if (!e.path) return strokeSegment(ctx, view, e.segment);
+  ctx.beginPath();
+  e.path.forEach((p, i) => {
+    const [x, y] = view.worldToScreen(p);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
 function strokeRing(ctx, view, ring) {
   ctx.beginPath();
   traceRing(ctx, view, ring);
@@ -270,7 +282,7 @@ function paintEntry(ctx, view, e, sel) {
   } else if (e.layer === "crosstie") {
     ctx.strokeStyle = sel ? PALETTE.selected : PALETTE.crosstie;
     ctx.lineWidth = Math.max(sel ? 2.4 : 1.5, d * view.scale * 0.55);
-    strokeSegment(ctx, view, e.segment);
+    strokeTie(ctx, view, e);
   } else if (e.layer === "circular-tie") { // the centreline, the hoop's pen
     ctx.strokeStyle = sel ? PALETTE.selected : PALETTE.circularTie;
     ctx.lineWidth = Math.max(sel ? 2.4 : 1.6, d * view.scale * 0.6);
@@ -342,7 +354,7 @@ function strokeInk(ctx, view, e, halo) {
     strokeRing(ctx, view, e.rings[0]);
   } else if (e.layer === "crosstie") {
     ctx.lineWidth = Math.max(1.5, d * view.scale * 0.55) + extra;
-    strokeSegment(ctx, view, e.segment);
+    strokeTie(ctx, view, e);
   } else if (e.layer === "circular-tie") {
     ctx.lineWidth = Math.max(1.6, d * view.scale * 0.6) + extra;
     strokeCircle(ctx, view, e.circle);

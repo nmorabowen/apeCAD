@@ -3,6 +3,8 @@
 // hit-testing by role, holes excluded; scene bounds; the selected entity's title.
 // Pure: no DOM, no canvas, no colours (those are `canvas2d.js::PALETTE`).
 
+import { crosstiePath } from "./crosstie-hooks.js";
+
 // Back to front, as `apeCAD.render.drawable.SECTION_LAYERS` paints (C5 record §3): role
 // decides overlap, void over steel over concrete, whatever the ids (ADR 0039 D3).
 export const SECTION_LAYERS = Object.freeze([
@@ -59,7 +61,7 @@ function sectionFace(f, id) {
 }
 
 // The drawing of one scene item, or a string naming why it draws nothing.
-function shapeOf(kind, item, id) {
+function shapeOf(kind, item, id, bars) {
   switch (kind) {
     case "ConcreteFace": {
       const outer = ringOf(item.outer_mm || item.ring_mm, 3);
@@ -82,10 +84,15 @@ function shapeOf(kind, item, id) {
       const ring = ringOf(item.display_ring_mm || item.ring_mm, 2);
       return ring ? { layer: "hoop", rings: [ring] } : `hoop ${id} has no ring`;
     }
-    case "Crosstie":
-      return isXY(item.start_mm) && isXY(item.end_mm)
-        ? { layer: "crosstie", segment: [xy(item.start_mm), xy(item.end_mm)] }
-        : `crosstie ${id} has no ends`;
+    case "Crosstie": {
+      if (!isXY(item.start_mm) || !isXY(item.end_mm)) return `crosstie ${id} has no ends`;
+      const segment = [xy(item.start_mm), xy(item.end_mm)];
+      // The drawn tie engages each bar and hooks round its far side (crosstie-hooks.js);
+      // `segment` (centre to centre) stays for picking.
+      const rOf = (barId) => (Number(bars.get(barId)?.diameter_mm) || 0) / 2;
+      const path = crosstiePath(segment[0], segment[1], rOf(item.bar_a_id), rOf(item.bar_b_id), item);
+      return path ? { layer: "crosstie", segment, path } : { layer: "crosstie", segment };
+    }
     case "CircularTie": {
       const r = Number(item.centerline_radius_mm);
       if (!isXY(item.center_mm) || !finite(r) || !(r > 0)) return `circular tie ${id} is not a circle with a centre and a radius > 0`;
@@ -105,11 +112,12 @@ function shapeOf(kind, item, id) {
 export function displayList(scene) {
   const entries = [], notDrawn = [];
   if (!scene) return { entries, notDrawn };
+  const bars = new Map((Array.isArray(scene.bars) ? scene.bars : []).map((b) => [idOf(b), b]));
   for (const [key, kind] of Object.entries(SECTION_KINDS)) {
     if (kind === null) continue;
     for (const item of Array.isArray(scene[key]) ? scene[key] : []) {
       const id = idOf(item);
-      const shape = shapeOf(kind, item, id);
+      const shape = shapeOf(kind, item, id, bars);
       if (typeof shape === "string") notDrawn.push({ id, kind, message: shape });
       else entries.push({ id, kind, item, ...shape });
     }
