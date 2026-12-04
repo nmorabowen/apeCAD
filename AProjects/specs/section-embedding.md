@@ -1,6 +1,6 @@
 # Spec — Section embedding kit (stage C9)
 
-**Status:** Implemented (2026-10-23); results overlay, client API 2 (2026-11-01, stage C2-S2); draws v2 (2026-11-02, C5-S3, client API still 2); edits v2, client API 3 (2026-11-03, C5-S4); `sync()`, `chrome` and `setGlyphs`, client API 4 (2026-11-13, C8a); overlay legibility and the axes glyph, client API still 4 (2026-11-13, C8b)  
+**Status:** Implemented (2026-10-23); results overlay, client API 2 (2026-11-01, stage C2-S2); draws v2 (2026-11-02, C5-S3, client API still 2); edits v2, client API 3 (2026-11-03, C5-S4); `sync()`, `chrome` and `setGlyphs`, client API 4 (2026-11-13, C8a); overlay legibility and the axes glyph, client API still 4 (2026-11-13, C8b); drawing like AutoCAD, client API still 4 (2026-12-04, apeSection#438)  
 **ADRs:** 0023, 0024, 0025, 0026, 0038, 0041
 
 ## Goal
@@ -16,7 +16,7 @@ FastAPI / ASGI process without spawning a separate `ScratchpadServer`.
 |---|---|---|
 | `CLIENT_API_VERSION = 4` | `apeCAD.scratchpad.section_assets` | Matches `API_VERSION = 4` exported by `apecad-section.js`. 4 adds `sync()`, the `create` option `chrome` and `setGlyphs` (C8a, below) and removes nothing of 3; 3 added `create(container, {version: 2})` editing (C5-S4, ADR 0026 Errata 1) and removed nothing of 2; 2 added the results overlay (ADR 0041 decision 2) and removed nothing of 1. Every move is additive, so a host asserts `CLIENT_API_VERSION >= 1`. |
 | `SECTION_DIR` | `apeCAD.scratchpad.section_assets` | `Path` to `src/apeCAD/scratchpad/static/section/`. |
-| `client_files()` | `apeCAD.scratchpad.section_assets` | Returns `dict[str, Path]` mapping relative asset names (`apecad-section.js`, `transport.js`, `mock-transport.js`, `input-parse.js`, `canvas2d.js`, `display2d.js`, `tools-v2.js`, `overlay.js`, `glyphs.js`, `section.css`, `index.html`) to absolute `Path`s. |
+| `client_files()` | `apeCAD.scratchpad.section_assets` | Returns `dict[str, Path]` mapping relative asset names (`apecad-section.js`, `transport.js`, `mock-transport.js`, `input-parse.js`, `canvas2d.js`, `display2d.js`, `tools-v2.js`, `overlay.js`, `glyphs.js`, `drafting.js`, `dom-kit.js`, `section.css`, `index.html`) to absolute `Path`s: every `.js`, `.css` and `.html` file of `SECTION_DIR`, so a host that serves what it lists takes a new module without a change. |
 | `TRANSPORT_VERSION = 1`, `MAX_OPS`, `handle(request)` | `apeCAD.scratchpad.transport` | Stateless single-endpoint transport (`scene`, `apply`, `undo`, `redo`, `draft`, `load`, `seed`). Importing `section_assets` or `transport` never loads `scratchpad.server`. |
 
 ## Client surface (`apecad-section.js`)
@@ -45,7 +45,7 @@ const editor = create(container, {
 - `await editor.applyOp(opOrOps)`: Apply one op or a list of ops and fire `onChange(draft)`.
 - `await editor.undo()` / `await editor.redo()`: Undo or redo and fire `onChange(draft)`.
 - `editor.setTool(toolId)`: Select active tool (`select`, `rect`, `polygon`, `opening`, `wall-chain`, `wall-leg`, `cover`, `bar`, `bar-row`, `bars-edge`, `hoop`, `crosstie`, `delete`; in v2 mode `select`, `rect`, `polygon`, `circle`, `hole`, `wall-chain`, `wall-leg`, `cover`, `bar`, `bar-row`, `hoop`, `crosstie`, `delete`).
-- `editor.setParam(key, value)`: Set active tool parameter (`designation`, `hoop_designation`, `spacing_mm`, `count`, `thickness_mm`, `cover_mm`, `hooks`, `crosstie_hooks`, `gridStepMm`; `material`; in v2 mode `role`, `concrete`, `steel` or `void`).
+- `editor.setParam(key, value)`: Set active tool parameter (`designation`, `hoop_designation`, `spacing_mm`, `count`, `thickness_mm`, `cover_mm`, `hooks`, `crosstie_hooks`; `material`; in v2 mode `role`, `concrete`, `steel` or `void`; the drafting params `gridStepMm`, `gridSnap`, `gridOn`, `ortho`, below). `create(..., {params})` takes the same keys. A drafting param with a value it cannot use throws, naming the key and the value.
 - `editor.fitView()` / `editor.resize()`: Fit the viewport to section bounds or resize to container.
 - `editor.dispose()`: Detach event listeners and remove the root element from `container`.
 - `editor.setOverlay(overlay | null)`: Show an `apeCAD.section-overlay` v1 overlay (see below), or clear it with `null`.
@@ -264,9 +264,52 @@ computed from the overlay or the document: they are display only (ADR 0026 Errat
   their length from the ends, up to the half, are at least 0.055 apart in OKLab. A red-green
   diverging scale fails it.
 
+## Drawing like AutoCAD (apeSection#438, owner feedback #436 and #437; no API change)
+
+The editor draws the way AutoCAD does. Nothing here is an op, a document field or an API move:
+it is client state, set by the status row, the keys, or `setParam` (`drafting.js`). Lengths are
+millimetres, and every label that shows one says `mm`; nothing is converted.
+
+- **Drafting params**, with their defaults when a host passes none: `gridStepMm` 50 (a number
+  greater than 0), `gridSnap` true, `gridOn` true, `ortho` false (each true or false). The snap
+  step is the grid step: there is one value.
+- **The status row**, under the command line: the finish/cancel hint of the active tool, the
+  cursor readout (`x 1250 mm, y 300 mm`: the point a click there would place, after snap and
+  ortho), the `Grid step (mm)` field, and the `Grid F7`, `Snap F9` and `Ortho F8` toggles. A
+  grid step that is not a number greater than 0 is refused in the prompt by name and the field
+  goes back to the current step.
+- **Snap F9** rounds a point to the grid step when no object snap (bar, vertex, midpoint,
+  edge, cover guide) is within the 10 px aperture; off, the raw point is placed. Object snaps
+  stay on. **Grid F7** shows or hides the grid lines only.
+- **Ortho F8** moves the next point of a segment tool (polygon, opening, hole, wall chain,
+  wall leg, bar row, circle radius) onto the horizontal or vertical through the last point,
+  whichever is nearer. It acts on the grid or raw point; an object snap wins over it, as in
+  AutoCAD. Typed coordinates are not moved. Polar tracking is not implemented.
+- **Multi-point tools** (polygon, opening, hole, wall chain; hoop by bars) finish on Enter,
+  Space, right-click, a double-click, a click on the first point (within the 10 px aperture,
+  polygon, opening and hole from the third point, wall chain from the second), or `c` typed.
+  Each posts the same op as Enter. A wall chain's click on its first point finishes the open
+  chain: `AddWallChain` has no closed axis. With too few points, finishing is refused by name
+  and the points are kept. With nothing in progress, Enter, Space or right-click ends the tool
+  and Select is active again.
+- **Esc** drops the shape in progress and the tool (Select is active again); a second Esc
+  clears the selection. It works from the canvas, the command line (which it also clears) and
+  the grid step field.
+- **The command line.** A printable key typed on the canvas goes to it. Enter or Space submits
+  a non-empty line and never types a space into it, so a coordinate is written `x,y`; on an
+  empty line they finish, as on the canvas. `t` alone asks for the thickness, so `t`, Space,
+  `250`, Enter sets it (`t 250` and `t=250` in one line still do). A bare length places the
+  next point that many mm from the last one toward the cursor (on the axis under ortho); with
+  no last point, or the cursor on it, it is refused by name.
+- **The canvas opens no context menu**; a right-click is the finish above.
+- **Shortcuts** (`drafting.js::routeKey`, `commandKey`; `tests/js/section-drafting.test.mjs`):
+  Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo (also in the command line), Delete or
+  Backspace deletes the selection (not in a text field), F7, F8, F9 as above (anywhere in the
+  editor), Esc, Enter, Space as above. Enter or Space on a focused toolbar button presses it.
+
 ## Security, CSP, and isolation rules
 
 1. **Zero external URLs:** No file in `static/section/` may contain `https://` or load external scripts, stylesheets, or fonts.
 2. **No `innerHTML`:** DOM construction in `static/section/` uses `document.createElement` and `textContent` exclusively.
 3. **Scoped events:** Keyboard listeners attach to `container` (`container.tabIndex = 0`), never `window`.
-4. **No module-scope DOM access:** Importing `apecad-section.js`, `canvas2d.js`, `display2d.js`, `glyphs.js`, `input-parse.js`, `tools-v2.js`, `transport.js`, or `mock-transport.js` in Node (`node --test`) succeeds without a global `window` or `document`.
+4. **No module-scope DOM access:** Importing `apecad-section.js`, `canvas2d.js`, `display2d.js`, `glyphs.js`, `input-parse.js`, `tools-v2.js`, `transport.js`, `mock-transport.js`, `drafting.js` or `dom-kit.js` in Node (`node --test`) succeeds without a global `window` or `document`.
