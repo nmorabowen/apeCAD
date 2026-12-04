@@ -96,7 +96,14 @@ def apply_all(
     """Validate and decode every request, then apply them as ONE transaction
     (`Document.apply_all`, ADR 0026 Errata 3). All or nothing: a bad argument or a refusal
     raises with `op_index` set to the request's index and changes nothing. One `Applied` per
-    request; `added` and `removed` are the whole transaction's, on each."""
+    request; `added` and `removed` are the whole transaction's, on each.
+
+    A request may name what an earlier request of the same transaction creates as
+    `{"$created": k}` (k its index) wherever an entity id goes: a hoop drawn through bars the
+    same transaction places (ADR 0043 Errata 2, Proposed (prototype)). The references are
+    resolved on a trial replay before anything is applied; the log records the plain ids."""
+    if any(_names_created(request) for request in requests):
+        requests = _resolve_created(document, requests)
     ops: list[Op] = []
     for index, request in enumerate(requests):
         try:
@@ -139,3 +146,67 @@ def split_request(body: Mapping[str, object]) -> tuple[str, dict[str, object]]:
             raise OpArgumentError(f"params must be an object, got {params!r}")
         return name, dict(cast(dict[str, object], params))
     return name, {key: value for key, value in body.items() if key != "op"}
+
+
+CREATED_REF = "$created"
+"""The key of a reference to the entity an earlier op of the same transaction creates."""
+
+
+def _names_created(value: object) -> bool:
+    if isinstance(value, Mapping):
+        mapping = cast(Mapping[str, object], value)
+        return CREATED_REF in mapping or any(_names_created(v) for v in mapping.values())
+    if isinstance(value, list):
+        return any(_names_created(v) for v in cast(list[object], value))
+    return False
+
+
+def _substitute(value: object, created: Sequence[EntityId | None], index: int) -> object:
+    if isinstance(value, Mapping):
+        mapping = cast(Mapping[str, object], value)
+        if CREATED_REF in mapping:
+            k = mapping[CREATED_REF]
+            if len(mapping) != 1 or not isinstance(k, int) or isinstance(k, bool):
+                raise OpArgumentError(
+                    f"a reference is {{{CREATED_REF!r}: k}}, k an op index; got {dict(mapping)!r}"
+                )
+            if not 0 <= k < index:
+                raise OpArgumentError(
+                    f"{{{CREATED_REF!r}: {k}}} must name an earlier op of this transaction"
+                    f" (0 to {index - 1}), not op {k}"
+                )
+            found = created[k]
+            if found is None:
+                raise OpArgumentError(f"op {k} of this transaction creates no entity to refer to")
+            return found
+        return {key: _substitute(v, created, index) for key, v in mapping.items()}
+    if isinstance(value, list):
+        return [_substitute(v, created, index) for v in cast(list[object], value)]
+    return value
+
+
+def _resolve_created(
+    document: Document, requests: Sequence[Mapping[str, object]]
+) -> list[Mapping[str, object]]:
+    """The requests with every `{"$created": k}` replaced by the id op k creates, found by
+    applying them in turn to a replayed copy (ids are allocated deterministically, so the real
+    transaction allocates the same ones). Raises with `op_index` set; changes nothing."""
+    trial = Document.from_dict(document.to_dict())
+    created: list[EntityId | None] = []
+    resolved: list[Mapping[str, object]] = []
+    for index, request in enumerate(requests):
+        try:
+            plain = cast(Mapping[str, object], _substitute(request, created, index))
+            name, params = split_request(plain)
+            payload = decode(name, params)
+            try:
+                op = op_from_dict(payload)
+            except (DocumentError, KeyError, TypeError, ValueError) as exc:
+                raise OpArgumentError(f"{name}: {exc}") from exc
+            entity = trial.apply(op)
+        except DocumentError as exc:
+            exc.op_index = index
+            raise
+        created.append(None if entity is None else entity.entity_id)
+        resolved.append(plain)
+    return resolved
