@@ -1,0 +1,63 @@
+// DOM helpers of the 2-D section client, moved unchanged out of `apecad-section.js` (#438) to keep
+// it under ADR 0023's 600 lines: a stand-in element for Node (no `document`), the container's
+// document, `el(doc, tag, className, text)` and the `chrome` option's reader. No module-scope DOM
+// access.
+
+function makeMockElement(tag) {
+  const listeners = new Map();
+  const children = [];
+  const classSet = new Set();
+  const el = {
+    tagName: String(tag).toUpperCase(), className: "", textContent: "", value: "",
+    type: "", placeholder: "", disabled: false, tabIndex: -1,
+    width: 800, height: 600, clientWidth: 800, clientHeight: 600, style: {}, dataset: {}, children,
+    classList: {
+      add: (...c) => c.forEach((x) => classSet.add(x)),
+      remove: (...c) => c.forEach((x) => classSet.delete(x)),
+      toggle: (c, f) => (f === undefined ? (classSet.has(c) ? classSet.delete(c) : classSet.add(c)) : f ? classSet.add(c) : classSet.delete(c)),
+      contains: (c) => classSet.has(c),
+    },
+    appendChild(child) { children.push(child); return child; },
+    replaceChildren(...next) { children.length = 0; children.push(...next); },
+    remove() {},
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const arr = listeners.get(type);
+      if (arr) { const i = arr.indexOf(fn); if (i >= 0) arr.splice(i, 1); }
+    },
+    dispatchEvent(evt) { for (const fn of (listeners.get(evt?.type) || []).slice()) fn(evt); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: el.clientWidth || 800, height: el.clientHeight || 600 }),
+    getContext: () => ({
+      save() {}, restore() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+      arc() {}, fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, setLineDash() {},
+    }),
+  };
+  return el;
+}
+
+export function getDoc(container) {
+  if (container?.ownerDocument && typeof container.ownerDocument.createElement === "function") return container.ownerDocument;
+  if (typeof globalThis.document !== "undefined" && typeof globalThis.document.createElement === "function") return globalThis.document;
+  return { createElement: (tag) => makeMockElement(tag) };
+}
+
+// API 4: `chrome` hides the client's own toolbar or sidebar, so a host can embed the canvas.
+export function chromeOptions(chrome) {
+  if (chrome == null) return { toolbar: true, sidebar: true };
+  if (typeof chrome !== "object" || Array.isArray(chrome)) throw new Error(`APECADSection.create: chrome ${JSON.stringify(chrome)} is not supported, expected {toolbar?, sidebar?}`);
+  for (const [key, value] of Object.entries(chrome)) {
+    if (key !== "toolbar" && key !== "sidebar") throw new Error(`APECADSection.create: unknown chrome option "${key}", expected toolbar or sidebar`);
+    if (typeof value !== "boolean") throw new Error(`APECADSection.create: chrome.${key} must be true or false, not ${JSON.stringify(value)}`);
+  }
+  return { toolbar: chrome.toolbar !== false, sidebar: chrome.sidebar !== false };
+}
+
+export function el(doc, tag, className = "", text = "") {
+  const node = doc.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
