@@ -195,3 +195,29 @@ owns the drawing interaction (TARGET.md, wave 4). Its cases were ported first to
 Not done: construction lines and dimensions (the host's aids) are not click-selectable until
 feature `annotations`. Tests: `tests/js/section-selection.test.mjs` (the ported oracle),
 `tests/js/section-select.test.mjs` (the client), `tests/test_created_refs.py` (the references).
+
+## Errata 3 — feature `annotations` (Proposed (prototype), 2026-12-04)
+
+The client side of [ADR 0044](0044-annotations-as-document-entities.md).
+
+1. **`API_FEATURES` gains `annotations`.** `API_VERSION` and `CLIENT_API_VERSION` become 5. The
+   scene's `construction_lines` and `dimensions` make up the Construction layer: construction
+   lines dash-dot across the canvas (role `legAxis`), dimensions with extension lines, arrows
+   and their value in the client's `lengthUnit` (role `originGlyph`).
+2. **Commands** (with `modify`, in `commands()`): `xline` (a point and through points, or
+   Hor/Ver/Ang/Offset), `offset` (a distance or Through, a construction line or a face edge, the
+   side), `dist`, `measuregeom` (Distance/Radius/Area), `dimlinear`, `dimaligned`, `dimradius`,
+   `dimdiameter`. Points come from the same resolver (snaps, polar, tracking, typed). A
+   dimension end snapped to a bar centre or a point is anchored to it. Each line or dimension
+   placed is ONE transaction; Distance and Measure only report.
+3. **Picked, moved and erased by the same selection** (kinds `xline` and `dimension`), and
+   **osnap targets**: endpoints and intersections of construction lines and of dimension
+   segments.
+4. **`setLayers({construction: bool})` and `getLayers()`** show or hide the layer, as view state.
+   A hidden layer is neither drawn, snapped to nor picked.
+5. **Removed: `setConstructionLines`.** It was added in Errata 1 for apeSection's own aids and
+   is replaced by the document's construction lines. Its only consumer, apeSection's prototype,
+   moves in the same wave. API 4 consumers never had it.
+
+Tests: `tests/js/section-annotate.test.mjs`, `tests/js/section-osnap.test.mjs` (the snapped
+construction-line case now reads the scene).
