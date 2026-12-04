@@ -550,8 +550,8 @@ export function create(container, opts = {}) {
     command(name) {
       if (typeof name !== "string" || !knownCommand(version, name, Boolean(feature)) || (readOnly && name !== "select")) return false;
       const placed = feature && (name === "hoop" || name === "crosstie") ? feature.nounVerb(name) : null; // HP with 3+ bars selected, CT with 2
-      if (placed) { switchTool("select", "cancelled"); void placed.then(() => redraw()); return true; }
       switchTool(name, "cancelled");
+      if (placed) void placed.then(() => { if (activeTool === name) switchTool("select", "finished"); }); // its command ends when it lands
       return true;
     },
     input, finish, cancel, applyOps,
