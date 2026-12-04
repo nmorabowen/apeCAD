@@ -358,6 +358,25 @@ OSNAP_MODES;                                    // [{mode, label, key}]: show la
 Ortho and polar exclude each other. Without `osnap`, `polar` or `otrack` the client snaps as
 API 4.
 
+### Features `selection`, `grips`, `modify` (ADR 0043 Errata 2, Proposed (prototype))
+
+```js
+const ed = create(container, { /* ... */ selection: true, confirm: async ({ code, title, message, danger }) => ask(title, message) });
+ed.on("selection", ({ ids, items, whole, cause }) => {}); // items [{id, kind, label, template_id}]; cause user | edit
+ed.on("cursor", ({ pick }) => {});                         // pick {index, count, id, kind, label, text} or null
+ed.on("contextmenu", ({ hit, grip }) => {});               // grip {what, owner_id, index, at} on a hoop corner
+ed.setSelection([12, 14]); ed.setSelection({ whole: true }); // never echoes a selection event
+ed.selectBy({ all: true }); ed.selectBy({ kind: "bar" }); ed.selectBy({ similar: true });
+ed.getSelection(); ed.cycle();                             // Shift+Space
+ed.command("move");                                        // copy, rotate, mirror, erase, array; noun-verb
+await ed.removeVertex(grip);                               // SetTieBars without that corner
+```
+
+Each modify edit is one transaction. `confirm` codes: `EXPLODE_TEMPLATE` (an edit of a template's
+part), `DELETE_DEPENDENTS` (an Erase that takes more than was picked; refused without `confirm`).
+Hoops and crossties drawn by points place their bars with `{"$created": k}` in the same
+`apply`. Without `selection: true` the client is API 4's.
+
 ## Security, CSP, and isolation rules
 
 1. **Zero external URLs:** No file in `static/section/` may contain `https://` or load external scripts, stylesheets, or fonts.

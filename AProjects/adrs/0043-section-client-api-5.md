@@ -140,3 +140,58 @@ code moved; they are the oracle.
 Not done: no point-resolver or paint hook for hosts (rejected above). Tests:
 `tests/js/section-osnap-geom.test.mjs` (the ported oracle), `tests/js/section-osnap.test.mjs`
 (the client); the API 5 suite's feature list and its `osnap: true` refusal follow this erratum.
+
+## Errata 2 — features `selection`, `grips` and `modify` (Proposed (prototype), 2026-12-04)
+
+apeSection's prototype picked, boxed, cycled, drew grips and ran Move, Copy, Rotate, Mirror and
+Erase over the client in its own canvas layer (`selection.ts`, `selectionLayer.ts`,
+`modify.ts`), hit-testing section geometry the client already held. Its owner ruled that apeCAD
+owns the drawing interaction (TARGET.md, wave 4). Its cases were ported first to
+`tests/js/section-selection.test.mjs`, verbatim; they are the oracle of `selection.js`.
+
+1. **`API_FEATURES` gains `selection`, `grips` and `modify`**, in that order; `EVENTS` gains
+   `selection`. They are on with `create(..., {selection: true})` only (anything but a boolean is
+   refused by name); without it the client is API 4's, byte for byte, and `selection` never fires.
+2. **Picking, AutoCAD's way** (`selection.js`, pure; `select-session.js`): a click takes the one
+   object under the cursor on its own (bar > crosstie > hoop > spiral > cover guide > wall leg >
+   face where marks overlap); Shift+click adds or removes; a drag left to right is a window
+   (wholly inside; solid, role `selected`), right to left a crossing (touching; dashed, the new
+   role `crossing`, `--apecad-crossing`); Shift+Space (`cycle()`) moves through the candidates
+   under the cursor and the `cursor` event carries `pick {index, count, id, kind, label, text}`,
+   `text` the "1 of N · Bar Ø20 · Shift+Space: next" chip the client draws. A template is taken
+   whole only on purpose: a double-click on a part, or `setSelection([templateId])`; a
+   double-click on the concrete takes the whole section (`whole: true`).
+3. **The `selection` event** `{ids, items [{id, kind, label, template_id}], whole, cause}`, cause
+   `user` (a person picked) or `edit` (an edit removed or exploded what was selected).
+   `getSelection()`, `setSelection(ids | {whole: true})` and `selectBy({all} | {kind} |
+   {similar})` answer the same payload (cause `host`, plus `missing` ids) and never emit, so a
+   host that mirrors the selection never loops. Ctrl+A is `selectBy({all})` for a person.
+4. **Grips** on bar centres, face corners, hoop corners (and leg midpoints, a diamond) and
+   crosstie ends. A press takes the grip into the `stretch` command (its `command` start event):
+   a drag places it where the button is let go, a click keeps it for the next click or a typed
+   `@dx,dy`; snaps, ortho and tracking run from the grip. Bars and corners move by `Translate`;
+   hoop and crosstie grips re-route the tie by `SetTieBars` through the bar they land on, and off
+   every bar nothing changes ("A hoop corner must sit on a bar: nothing changed."). A right-click
+   on a hoop corner grip names it in the `contextmenu` payload's `grip`; `removeVertex(grip)`
+   removes that corner.
+5. **Modify commands** `move`, `copy`, `rotate`, `mirror`, `erase`, `array` (in `commands()`
+   with the feature): noun-verb on the selection, else "Select objects" then Enter; AutoCAD-style
+   prompts ("Move: Base point", "Second point … [Exit]", "Number of items <3>"), typed angles and
+   counts; a rubber band of the objects where they would go. Each edit is ONE transaction. A
+   template moved whole moves by its `center_mm` (`EditSectionTemplate`) and stays a template;
+   any other edit of a template or its part asks `confirm({code: "EXPLODE_TEMPLATE"})` once and
+   explodes it first in the same transaction (a copy of a part does not break it).
+6. **Erase** (and Delete): `Delete{entity_ids, keep_parts: true}`, the picked objects and only
+   them. What else goes (the hoop a deleted bar was a corner of) is named first in
+   `confirm({code: "DELETE_DEPENDENTS"})`; without a `confirm` the client refuses by name and
+   deletes nothing.
+7. **Hoops and crossties by points**: with the feature and transport v2, a hoop or crosstie
+   pick off every bar is a seat; the commit places a bar of the current bar size at each seat
+   and the tie through them in ONE transaction, referring to the new bars as `{"$created": k}`
+   (k the index of an earlier op of the same `apply`; `catalog.apply_all` resolves it on a trial
+   copy and the log keeps plain ids), and says so ("Hoop Ø12 placed with 4 corner bars Ø20").
+   A hoop closes with `c` too. HP with three or more bars selected and CT with two place at once.
+
+Not done: construction lines and dimensions (the host's aids) are not click-selectable until
+feature `annotations`. Tests: `tests/js/section-selection.test.mjs` (the ported oracle),
+`tests/js/section-select.test.mjs` (the client), `tests/test_created_refs.py` (the references).
