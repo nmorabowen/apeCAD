@@ -86,3 +86,57 @@ canvas events; and it could not darken the canvas, whose colours were `PALETTE`'
 - The `prompt` text and `message` text are the person's words; hosts must not parse them.
 - Tests: `tests/js/section-api5.test.mjs` (engine), `tests/js/section-theme.test.mjs` (theme);
   every API 4 suite unmodified.
+
+## Errata 1 — feature `osnap` (Proposed (prototype), 2026-12-04)
+
+apeSection's prototype re-did the drafting aids over the client: it stopped real mouse moves,
+sent synthetic ones at the point it had resolved, typed each click to the client as `x,y`,
+forced the client's grid snap and ortho off, and re-derived the hoop bend to seat bars
+(`aids/geom.ts::hoopSeats`), so section geometry was placed in apeSection, against ADR 0026's
+single snap engine. Its owner ruled that apeCAD owns the drawing interaction (TARGET.md, D-rulings
+of 2026-12-04). Its snap cases were ported to `tests/js/section-osnap-geom.test.mjs` before the
+code moved; they are the oracle.
+
+1. **`API_FEATURES` gains `osnap`**: `["engine", "theme", "osnap"]`.
+2. **One resolver for every tool** (`osnap.js`, pure; `osnap-session.js`, the client's state):
+   the running modes endpoint, midpoint, center, quadrant, intersection, perpendicular and
+   nearest; the section's bar centre and cover guide; the hoop corner seat (in the bend, along
+   the outward bisector, `c + u·(r − rn)`) and hoop leg seat (`Ø/2 + hoop Ø/2` inside the leg's
+   centreline) of a bar being placed tangent inside a hoop. Order: an override, the running
+   snap, object snap tracking, polar, the grid, ortho. Draw, bar, bar row, hoop, crosstie,
+   cover, edge bars and wall legs all take their points from it. A click whose override found
+   nothing is refused (`OSNAP_NOT_FOUND`); a bar on a hoop corner seat already holding its
+   corner bar is refused (`BAR_OCCUPIED`).
+3. **Drafting keys**: `drafting` / `setDrafting` take `osnap {on, modes}`, `polar {on,
+   incrementDeg}` (0 < increment ≤ 90) and `otrack` (boolean), refused by name otherwise. The
+   first of them a host sets switches the resolver on; before that the client snaps as API 4,
+   byte for byte. Ortho on turns polar off and polar on turns ortho off (AutoCAD's rule); both on
+   in one patch is refused. `getDrafting` and the `drafting` event carry the three keys once on.
+   With `keys: "client"`, F3, F10 and F11 toggle them.
+4. **Overrides**: `input("END" | "MID" | "CEN" | "QUA" | "INT" | "PER" | "NEA" | "BAR" | "CVG" |
+   "HCO" | "HLE")` (or the mode's label) sets a one-shot override for the next point; `NON`
+   clears it; `osnapOverride(text)` does the same for a host's own command and answers `{ok,
+   override}`. `OSNAP_MODES` exports `{mode, label, key}` in AutoCAD's order: hosts show
+   `label`, never `mode`.
+5. **Tracking**: polar from the previous point, and object snap tracking from points acquired by
+   hovering a snap ~0.45 s (again: released; seven at most; cleared when the command ends). A
+   bare typed length goes along the polar ray from the previous point, or along a tracking ray
+   from its acquired point.
+6. **Events**: with the resolver on, `cursor` is `{world, snap {mode, ids} | null, tracking
+   {guides [{from, angleDeg}], polar {angleDeg, distanceMm} | null, acquired [{point, mode}]} |
+   null, override, tip}`; `tip` is the tooltip the client draws. `ids` are the entities the snap
+   came from. Off, the API 4/5 `{world, snap {mode, id}}` stays.
+7. **Drawn by the client** (`osnap-paint.js`): AutoCAD's marker of each mode, the dotted guides,
+   a cross on each acquired point and the tooltip, in the canvas roles (`snap`, `ghost`, `bg`,
+   `axis`, `concreteEdge`), so `theme` applies.
+8. **`getPoint({from, barDiameterMm})`** (AutoLISP's `getpoint`): a host's own command asks
+   for one point; the next click resolves it with the same snaps, polar and tracking (the hoop
+   seats with `barDiameterMm`) to `{point, raw, snap, typed}`, a typed point (`input(text)`,
+   `input({point})`) to the same, and `cancel()` to `null`. The client applies nothing for it.
+9. **`setConstructionLines([{through, angle}])`**, interim: a host's construction lines are
+   snapped to (intersection, nearest, perpendicular, tracking). It goes when construction lines
+   become document entities (feature `annotations`).
+
+Not done: no point-resolver or paint hook for hosts (rejected above). Tests:
+`tests/js/section-osnap-geom.test.mjs` (the ported oracle), `tests/js/section-osnap.test.mjs`
+(the client); the API 5 suite's feature list and its `osnap: true` refusal follow this erratum.

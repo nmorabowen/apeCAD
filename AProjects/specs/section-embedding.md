@@ -317,7 +317,7 @@ millimetres, and every label that shows one says `mm`; nothing is converted.
 
 ## Client API 5: a host that draws its own frame (ADR 0043, Proposed (prototype))
 
-Additive behind `API_FEATURES` (frozen; here `["engine", "theme"]`); `API_VERSION` stays 4
+Additive behind `API_FEATURES` (frozen; here `["engine", "theme", "osnap"]`); `API_VERSION` stays 4
 until the last feature lands. Without the options below the client is API 4's.
 
 ```js
@@ -342,6 +342,21 @@ await ed.applyOps(ops, { label: "Move 3 bars" }); // one transaction
 Payloads are listed in ADR 0043 §3. The view maps a world point (mm) to the canvas as
 `[x * scale + panX, height - (y * scale + panY)]`. `httpTransport(url, {transportVersion: 2})`
 opts into transport v2; `httpTransport(url)` stays v1.
+
+### Feature `osnap` (ADR 0043 Errata 1, Proposed (prototype))
+
+```js
+const ed = create(container, { /* ... */ drafting: { osnap: { on: true, modes: ["endpoint", "barcentre", "hoopcorner", "hoopleg"] }, polar: { on: false, incrementDeg: 45 }, otrack: false } });
+ed.on("cursor", ({ world, snap, tracking, override, tip }) => {}); // snap {mode, ids}; tip: the drawn tooltip
+await ed.input("END");                          // one-shot override; NON clears it
+ed.osnapOverride("HCO");                        // the same, for a host's own command: {ok, override}
+const p = await ed.getPoint({ from: [0, 0], barDiameterMm: 16 }); // {point, raw, snap, typed} or null (cancel)
+ed.setConstructionLines([{ through: [0, -210], angle: 0 }]);     // interim, until feature annotations
+OSNAP_MODES;                                    // [{mode, label, key}]: show label, never mode
+```
+
+Ortho and polar exclude each other. Without `osnap`, `polar` or `otrack` the client snaps as
+API 4.
 
 ## Security, CSP, and isolation rules
 
