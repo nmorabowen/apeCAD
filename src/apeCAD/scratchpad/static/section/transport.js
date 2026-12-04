@@ -242,7 +242,11 @@ export function seedToOps(doc, applyOpToScene) {
   return ops;
 }
 
-export function httpTransport(url = "/api/section/transport") {
+// `{transportVersion: 2}` (client API 5, ADR 0026 Errata 3, Proposed (prototype)): a request that
+// carries `transport_version: 2` and `ops` is sent as v2, one transaction with its `label`, and the
+// function says `transportVersion: 2` so the editor sends them. Without it, API 4's v1 only.
+export function httpTransport(url = "/api/section/transport", { transportVersion = 1 } = {}) {
+  const v2 = transportVersion === 2;
   let docState = null;
   let redoState = [];
   // apeSection issue 250: a `scene` reply reads the document it was sent with. When a change (an ok
@@ -251,16 +255,20 @@ export function httpTransport(url = "/api/section/transport") {
   // `landedChanges` counts the changes that landed; a `scene` reply moves the state only when
   // the count did not move while it was in flight (the editor's `landedSeq` rule for `sync()`).
   let landedChanges = 0;
-  return async function send(request) {
+  async function send(request) {
     const action = request?.action || "scene";
     const landedAtSend = landedChanges;
-    const body = { transport_version: TRANSPORT_VERSION, action };
+    const grouped = v2 && action === "apply" && request?.transport_version === 2 && Array.isArray(request.ops);
+    const body = { transport_version: grouped ? 2 : TRANSPORT_VERSION, action };
     if (action === "load" || action === "seed") {
       body.payload = request.payload ?? request.document ?? request.seed;
     } else {
       body.document = request.document !== undefined ? request.document : docState;
       body.redo = request.redo !== undefined ? request.redo : redoState;
-      if (action === "apply") body.op = request.op || (Array.isArray(request.ops) ? request.ops[0] : null);
+      if (grouped) {
+        body.ops = request.ops;
+        if (typeof request.label === "string") body.label = request.label;
+      } else if (action === "apply") body.op = request.op || (Array.isArray(request.ops) ? request.ops[0] : null);
       // The section-draft version, sent only when asked for (v2 mode, C5-S4): the server reads
       // 1, 2 or null and refuses anything else by name (ADR 0039 Errata 1).
       if (action === "draft" && request.version != null) body.version = request.version;
@@ -289,7 +297,8 @@ export function httpTransport(url = "/api/section/transport") {
       if (!data.draft && data.scene) data.draft = v1DraftOrNull(data.scene, data.document || docState);
     }
     return data;
-  };
+  }
+  return v2 ? Object.assign(send, { transportVersion: 2 }) : send;
 }
 
 export { mockTransport } from "./mock-transport.js";

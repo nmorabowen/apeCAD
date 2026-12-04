@@ -9,16 +9,28 @@ const UNIT_FACTORS = {
   in: 25.4,
 };
 
-export function parseLengthMm(raw) {
+// The length units a person may read and type (API 5 `lengthUnit`), mm per unit.
+export const LENGTH_UNITS = Object.freeze({ ...UNIT_FACTORS });
+const DECIMALS = Object.freeze({ mm: 1, cm: 2, m: 4, in: 3 });
+
+// A length in mm as a person reads it in `unit`: rounded for that unit, no trailing zeros.
+export function lengthText(mm, unit = "mm") {
+  const k = 10 ** (DECIMALS[unit] ?? 1);
+  const r = Math.round((Number(mm) / (UNIT_FACTORS[unit] ?? 1)) * k) / k;
+  return String(Object.is(r, -0) ? 0 : r);
+}
+
+// A length with an optional unit; a bare number is in `unit` (API 5 `lengthUnit`, default mm).
+export function parseLengthMm(raw, unit = "mm") {
   const s = String(raw ?? "").trim();
   const m = s.match(/^([+-]?(?:\d+\.?\d*|\.\d+))\s*(mm|cm|m|in)?$/i);
   if (!m) return NaN;
   const val = Number(m[1]);
-  const unit = (m[2] || "mm").toLowerCase();
-  return val * (UNIT_FACTORS[unit] || 1);
+  const given = (m[2] || unit).toLowerCase();
+  return val * (UNIT_FACTORS[given] || 1);
 }
 
-export function parseInput(raw, lastPoint = null, dirHint = null) {
+export function parseInput(raw, lastPoint = null, dirHint = null, unit = "mm") {
   const s = String(raw ?? "").trim();
   if (!s) return { kind: "error", message: "Empty input." };
   const lower = s.toLowerCase();
@@ -30,7 +42,7 @@ export function parseInput(raw, lastPoint = null, dirHint = null) {
   }
   const tm = s.match(/^t(?:hickness)?(?:\s+|\s*=\s*)(.+)$/i);
   if (tm) {
-    const t = parseLengthMm(tm[1]);
+    const t = parseLengthMm(tm[1], unit);
     if (!(t > 0)) return { kind: "error", message: "Invalid thickness." };
     return { kind: "thickness", thickness_mm: t };
   }
@@ -41,7 +53,7 @@ export function parseInput(raw, lastPoint = null, dirHint = null) {
     const rest = s.slice(1).trim();
     const polar = rest.match(/^([^<,]+)<\s*([+-]?(?:\d+\.?\d*|\.\d+))$/);
     if (polar) {
-      const r = parseLengthMm(polar[1]);
+      const r = parseLengthMm(polar[1], unit);
       const deg = Number(polar[2]);
       if (!Number.isFinite(r) || !(r >= 0) || !Number.isFinite(deg)) {
         return { kind: "error", message: "Invalid polar coordinate." };
@@ -56,8 +68,8 @@ export function parseInput(raw, lastPoint = null, dirHint = null) {
     }
     const parts = rest.split(/\s*,\s*|\s+/);
     if (parts.length === 2) {
-      const dx = parseLengthMm(parts[0]);
-      const dy = parseLengthMm(parts[1]);
+      const dx = parseLengthMm(parts[0], unit);
+      const dy = parseLengthMm(parts[1], unit);
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
         return { kind: "error", message: "Invalid relative coordinate." };
       }
@@ -72,15 +84,15 @@ export function parseInput(raw, lastPoint = null, dirHint = null) {
 
   const parts = s.split(/\s*,\s*|\s+/);
   if (parts.length === 2) {
-    const x = parseLengthMm(parts[0]);
-    const y = parseLengthMm(parts[1]);
+    const x = parseLengthMm(parts[0], unit);
+    const y = parseLengthMm(parts[1], unit);
     if (!Number.isFinite(x) || !Number.isFinite(y)) {
       return { kind: "error", message: "Invalid coordinate." };
     }
     return { kind: "point", point: [x, y], relative: false };
   }
 
-  const len = parseLengthMm(s);
+  const len = parseLengthMm(s, unit);
   if (Number.isFinite(len)) {
     if (Array.isArray(lastPoint) && Array.isArray(dirHint)) {
       const norm = Math.hypot(dirHint[0], dirHint[1]);

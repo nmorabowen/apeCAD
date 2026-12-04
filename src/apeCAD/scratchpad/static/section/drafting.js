@@ -4,7 +4,7 @@
 // No module-scope DOM access: the status row is built from the `doc` and `el` it is given.
 // Lengths are millimetres everywhere; the labels say so and nothing is converted.
 
-import { parseInput, parseLengthMm } from "./input-parse.js";
+import { lengthText, parseInput, parseLengthMm, SNAP_PX, snapPoint2D } from "./input-parse.js";
 import { barDiameterMm } from "./transport.js";
 
 // The drafting params `create(..., {params})` and `setParam` take, with their defaults. The
@@ -55,6 +55,20 @@ export const closesOnFirst = (tool, count) => tool !== "hoop" && isMultiPoint(to
 const SEGMENT = new Set(["polygon", "opening", "hole", "wall-chain", "wall-leg", "bar-row", "circle"]);
 export const takesOrtho = (tool, count) => SEGMENT.has(tool) && count >= 1;
 
+// #438: the point a cursor at screen point `sp` gives the active tool. A multi-point tool's first
+// point within the snap aperture closes (`closes`); else the snap, then ortho on a grid or raw
+// point (an object snap wins over ortho, as in AutoCAD). Moved out of `apecad-section.js`.
+export function cursorPoint({ sp, view, scene, params, tool, pts }) {
+  const n = pts.length, first = pts[0];
+  if (first && closesOnFirst(tool, n)) {
+    const fs = view.worldToScreen(first);
+    if (Math.hypot(fs[0] - sp[0], fs[1] - sp[1]) <= SNAP_PX) return { point: first.slice(), snapped: true, kind: "vertex", closes: true, id: null, target_id: null, edge_index: null };
+  }
+  const snap = snapPoint2D(sp, view.screenToWorld(sp), view, scene, { gridStepMm: params.gridStepMm, gridSnap: params.gridSnap });
+  if (!params.ortho || !takesOrtho(tool, n) || (snap.snapped && snap.kind !== "grid")) return snap;
+  return { ...snap, point: orthoPoint(pts[n - 1], snap.point), ortho: true };
+}
+
 // Ortho: the point moved onto the horizontal or the vertical through `from`, whichever is nearer.
 export function orthoPoint(from, pt) {
   const dx = pt[0] - from[0], dy = pt[1] - from[1];
@@ -92,27 +106,29 @@ export function ghostFor(tool, pts, cursor, params) {
   return null;
 }
 
-// What the active tool asks for next, with mm named where a length is typed.
-export function toolPrompt(tool, count, params = {}) {
+// What the active tool asks for next, with the length unit named where a length is typed
+// (API 5 `lengthUnit`; mm, and API 4's text, by default).
+export function toolPrompt(tool, count, params = {}, unit = "mm") {
   const name = toolName(tool);
-  const typedFirst = "or type x,y (mm)";
-  const next = "or type a distance (mm) toward the cursor, or @dx,dy (mm)";
+  const L = (mm) => (unit === "mm" ? String(mm) : lengthText(mm, unit));
+  const typedFirst = `or type x,y (${unit})`;
+  const next = `or type a distance (${unit}) toward the cursor, or @dx,dy (${unit})`;
   switch (tool) {
     case "select": return "Select: click an object, or pick a tool to draw";
     case "delete": return "Delete: click an object to delete it";
-    case "rect": return count ? "Rectangle: click the opposite corner, or type @dx,dy (mm)" : `Rectangle: click the first corner, ${typedFirst}`;
-    case "circle": return count ? "Circle: click a point on the circle, or type the radius (mm)" : `Circle: click the centre, ${typedFirst}`;
+    case "rect": return count ? `Rectangle: click the opposite corner, or type @dx,dy (${unit})` : `Rectangle: click the first corner, ${typedFirst}`;
+    case "circle": return count ? `Circle: click a point on the circle, or type the radius (${unit})` : `Circle: click the centre, ${typedFirst}`;
     case "polygon": case "opening": case "hole":
       if (!count) return `${name}: click the first point, ${typedFirst}`;
       return `${name}: click the next point, ${next}` + (closesOnFirst(tool, count) ? "; click the first point to close" : "");
     case "wall-chain": {
-      const t = `t ${Number(params.thickness_mm || 250)} (mm) sets the thickness`;
+      const t = `t ${L(Number(params.thickness_mm || 250))} (${unit}) sets the thickness`;
       if (!count) return `Wall chain: click the first axis point, ${typedFirst}; ${t}`;
       // AddWallChain has no closed axis: a click on the start ends the chain open (#438 review).
       return `Wall chain: click the next axis point, ${next}; ${t}` + (closesOnFirst(tool, count) ? "; a click on the start finishes (open chain)" : "");
     }
     case "wall-leg": return count ? `Wall leg: click the end of the axis, ${next}` : `Wall leg: click the start of the axis, ${typedFirst}`;
-    case "cover": return `Cover: click a face to set its cover (${Number(params.cover_mm || 25)} mm)`;
+    case "cover": return `Cover: click a face to set its cover (${L(Number(params.cover_mm || 25))} ${unit})`;
     case "bar": return `Bar ${params.designation || ""}: click to place a bar, ${typedFirst}`.replace("  ", " ");
     case "bar-row": return count ? `Bar row: click the last bar centre, ${next}` : `Bar row: click the first bar centre, ${typedFirst}`;
     case "bars-edge": return "Edge bars: click a face edge";
@@ -135,20 +151,23 @@ const fmt = (v) => {
   const r = Math.round(v * 10) / 10;
   return String(Object.is(r, -0) ? 0 : r);
 };
-export const readoutText = (pt) => (Array.isArray(pt) ? `x ${fmt(pt[0])} mm, y ${fmt(pt[1])} mm` : "x – mm, y – mm");
+export const readoutText = (pt, unit = "mm") => {
+  const f = (v) => (unit === "mm" ? fmt(v) : lengthText(v, unit));
+  return Array.isArray(pt) ? `x ${f(pt[0])} ${unit}, y ${f(pt[1])} ${unit}` : `x – ${unit}, y – ${unit}`;
+};
 
 // The status row: the finish/cancel hint, the x,y readout, the grid step in mm and the Grid,
 // Snap and Ortho toggles. `setParam(key, value)` is the editor's own (it validates and redraws);
 // `say(text)` shows a refusal in the prompt.
-export function createDraftingBar({ doc, el, params, setParam, say, readOnly = false, home = null }) {
+export function createDraftingBar({ doc, el, params, setParam, say, readOnly = false, home = null, unit = "mm" }) {
   const node = el(doc, "div", "apecad-section-drafting");
   const hint = el(doc, "span", "apecad-section-hint", "");
-  const readout = el(doc, "span", "apecad-section-readout", readoutText(null));
-  const stepLabel = el(doc, "label", "apecad-section-grid-label", "Grid step (mm)");
+  const readout = el(doc, "span", "apecad-section-readout", readoutText(null, unit));
+  const stepLabel = el(doc, "label", "apecad-section-grid-label", `Grid step (${unit})`);
   const stepInput = el(doc, "input", "apecad-section-grid-step");
   stepInput.type = "text";
   stepInput.inputMode = "decimal";
-  stepInput.title = "Grid and snap step, in mm";
+  stepInput.title = `Grid and snap step, in ${unit}`;
   const buttons = new Map();
   node.appendChild(hint);
   node.appendChild(readout);
@@ -166,10 +185,10 @@ export function createDraftingBar({ doc, el, params, setParam, say, readOnly = f
   }
   const applyStep = () => {
     const raw = String(stepInput.value ?? "").trim();
-    const value = Number(raw);
+    const value = unit === "mm" ? Number(raw) : parseLengthMm(raw, unit);
     if (raw === "" || !gridStepOk(value)) {
       say(`Grid step: ${show(raw)} is not a grid step in mm ${GRID_STEP_RANGE}`);
-      stepInput.value = String(params.gridStepMm);
+      stepInput.value = unit === "mm" ? String(params.gridStepMm) : lengthText(params.gridStepMm, unit);
       return;
     }
     if (value !== params.gridStepMm) setParam("gridStepMm", value);
@@ -183,7 +202,7 @@ export function createDraftingBar({ doc, el, params, setParam, say, readOnly = f
   if (readOnly) stepInput.disabled = true;
 
   function refresh() {
-    stepInput.value = String(params.gridStepMm);
+    stepInput.value = unit === "mm" ? String(params.gridStepMm) : lengthText(params.gridStepMm, unit);
     for (const [key, btn] of buttons) {
       btn.classList.toggle("active", params[key] === true);
       if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", String(params[key] === true));
@@ -193,7 +212,7 @@ export function createDraftingBar({ doc, el, params, setParam, say, readOnly = f
   return {
     node, stepInput, buttons, refresh,
     setHint: (text) => { hint.textContent = text; },
-    setReadout: (pt) => { readout.textContent = readoutText(pt); },
+    setReadout: (pt) => { readout.textContent = readoutText(pt, unit); },
     readout: () => readout.textContent,
   };
 }
@@ -205,20 +224,21 @@ export function createDraftingBar({ doc, el, params, setParam, say, readOnly = f
 // name instead of dropped. `state`: {pendingThickness, last, cursor, ortho, thickness_mm}.
 export function readCommand(raw, state) {
   const text = String(raw ?? "").trim();
+  const unit = state.unit || "mm", L = (mm) => (unit === "mm" ? String(mm) : lengthText(mm, unit));
   if (state.pendingThickness) {
-    const t = parseLengthMm(text);
-    return t > 0 ? { kind: "thickness", thickness_mm: t } : { kind: "say", message: `Thickness: ${show(text)} is not a length in mm greater than 0` };
+    const t = parseLengthMm(text, unit);
+    return t > 0 ? { kind: "thickness", thickness_mm: t } : { kind: "say", message: `Thickness: ${show(text)} is not a length in ${unit} greater than 0` };
   }
   if (/^t(hickness)?$/i.test(text)) {
-    return { kind: "ask-thickness", message: `Thickness (mm) <${state.thickness_mm}>: type the wall thickness in mm` };
+    return { kind: "ask-thickness", message: `Thickness (${unit}) <${L(state.thickness_mm)}>: type the wall thickness in ${unit}` };
   }
-  const parsed = parseInput(text, state.last, distanceDirection(state.last, state.cursor, state.ortho));
+  const parsed = parseInput(text, state.last, distanceDirection(state.last, state.cursor, state.ortho), unit);
   if (parsed.kind === "command") return { kind: parsed.command };
   if (parsed.kind === "thickness") return { kind: "thickness", thickness_mm: parsed.thickness_mm };
   if (parsed.kind === "point") return { kind: "point", point: parsed.point };
   if (parsed.kind === "length") {
-    return { kind: "say", message: state.last ? `${parsed.length_mm} mm: move the cursor away from the last point to show the direction, then type the distance`
-      : `${parsed.length_mm} mm: place a first point (click, or type x,y in mm) before a distance` };
+    return { kind: "say", message: state.last ? `${L(parsed.length_mm)} ${unit}: move the cursor away from the last point to show the direction, then type the distance`
+      : `${L(parsed.length_mm)} ${unit}: place a first point (click, or type x,y in ${unit}) before a distance` };
   }
   return { kind: "say", message: parsed.message };
 }
