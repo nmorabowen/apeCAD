@@ -124,6 +124,7 @@ test("a typed polygon in inches: prompts name the unit, bare numbers are inches,
   await m.ed.input("@0,10");
   const p = m.of("prompt").at(-1);
   assert.equal(p.points, 3);
+  assert.deepEqual(p.pointsMm, [[0, 0], [254, 0], [254, 254]], "the placed points, mm");
   assert.equal(p.inProgress, true);
   assert.deepEqual(p.options.map((o) => o.label), ["Close", "Undo"]);
   assert.equal(t.applies().length, 0);
@@ -247,8 +248,10 @@ test("thickness typed in cm is stored in mm; the message names the unit; readOnl
   m.ed.command("wall-chain");
   await m.ed.input("t");
   assert.match(m.of("prompt").at(-1).text, /^Thickness \(cm\) <25>/);
+  assert.equal(m.of("prompt").at(-1).expects, "length", "a bare number now is the thickness, not a distance");
   await m.ed.input("30");
   assert.deepEqual(m.of("message").at(-1), { level: "info", text: "Thickness = 30 cm", code: "THICKNESS" });
+  assert.equal(m.ed.getParam("thickness_mm"), 300, "a host reads the value by name, never from the text");
   const r = mount({ readOnly: true, transport: mockTransport(), version: 1 });
   assert.equal((await r.ed.input("1,1")).error.code, "READ_ONLY");
   assert.equal((await r.ed.applyOps([{ op: "AddBar" }])).error.code, "READ_ONLY");

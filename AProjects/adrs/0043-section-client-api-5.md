@@ -43,9 +43,11 @@ canvas events; and it could not darken the canvas, whose colours were `PALETTE`'
    - Methods: `on(event, fn)` returning `off` (an unknown event is refused by name);
      `commands()` (`{name, title, options}`); `command(name)` (false when unknown); `input(text |
      {point: [x_mm, y_mm]} | {option})`; `finish()`; `cancel()`; `getView()`, `setView({scale,
-     panX, panY})`, `fitView()`; `getDrafting()`, `setDrafting(patch)`; `applyOps(ops, {label})`.
-   - Events: `prompt {command, title, text, step, expects, options [{key, label}], inProgress,
-     points, canFinish}`; `command {name, title, phase: start|end, ended: finished|cancelled}`;
+     panX, panY})`, `fitView()`; `getDrafting()`, `setDrafting(patch)`; `getParam(key)` (a tool param by name, e.g.
+     `thickness_mm` after a typed `t`); `applyOps(ops, {label})`.
+   - Events: `prompt {command, title, text, step, expects (none, pick, point, point-or-distance or
+     length), options [{key, label}], inProgress,
+     points, pointsMm, canFinish}`; `command {name, title, phase: start|end, ended: finished|cancelled}`;
      `cursor {world, snap {mode, id}}` (`world: null` off the canvas); `view {scale, panX, panY,
      width, height}`; `drafting` (the drafting object); `message {level: info|error, text,
      code}`; `transaction {kind: apply|undo|redo, label, ops, created_ids, revision}`;

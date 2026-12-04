@@ -38,8 +38,11 @@ export function commandList(version) {
 export const knownCommand = (version, name) => (version === 2 ? TOOLS_V2 : TOOLS_V1).some(([id]) => id === name);
 
 // The `prompt` event: the step `text` the client shows (`step` without the tool's name before
-// the colon), what it expects next, the options it takes now, and how many points are in.
-export function promptPayload({ tool, count, params, unit, text = null }) {
+// the colon), what it expects next, the options it takes now, and the points in so far (`points`
+// a count; `pointsMm` the placed points, mm, of a point tool: a host's tracking needs no copy).
+// `expects` is none, pick, point, point-or-distance, or length (a value asked for, e.g. a
+// wall's thickness after a typed `t`: a bare number is that length, not a distance).
+export function promptPayload({ tool, count, params, unit, text = null, pts = [], expects = null }) {
   const full = text ?? toolPrompt(tool, count, params, unit);
   const colon = full.indexOf(": ");
   const step = colon > 0 && full.startsWith(toolName(tool)) ? full.slice(colon + 2) : full;
@@ -49,10 +52,11 @@ export function promptPayload({ tool, count, params, unit, text = null }) {
     title: toolName(tool),
     text: full,
     step,
-    expects: tool === "select" ? "none" : PICKS.has(tool) ? "pick" : takesOrtho(tool, count) ? "point-or-distance" : "point",
+    expects: expects ?? (tool === "select" ? "none" : PICKS.has(tool) ? "pick" : takesOrtho(tool, count) ? "point-or-distance" : "point"),
     options: options.map((o) => ({ ...o })),
     inProgress: count > 0,
     points: count,
+    pointsMm: PICKS.has(tool) ? [] : pts.map((p) => [p[0], p[1]]),
     canFinish: tool !== "select" && (!isMultiPoint(tool) || count === 0 || count >= minPoints(tool)),
   };
 }

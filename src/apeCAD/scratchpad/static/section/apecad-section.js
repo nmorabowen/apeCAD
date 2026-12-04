@@ -322,7 +322,7 @@ export function create(container, opts = {}) {
 
   // #438: the step prompt (a refusal stays until the next step), and the finish/cancel hint.
   const gestureCount = () => (activeTool === "hoop" || activeTool === "crosstie" ? gestureBarIds.length : gesturePts.length);
-  const emitPrompt = (text = null) => events.emit("prompt", promptPayload({ tool: activeTool, count: gestureCount(), params, unit, text }));
+  const emitPrompt = (text = null, expects = null) => events.emit("prompt", promptPayload({ tool: activeTool, count: gestureCount(), params, unit, text, pts: gesturePts, expects }));
   function showPrompt() {
     say(toolPrompt(activeTool, gestureCount(), params, unit));
     drafting.setHint(toolHint(activeTool, gestureCount()));
@@ -490,7 +490,7 @@ export function create(container, opts = {}) {
     if (act.kind === "point") return handlePointInput(act.point, null, true);
     if (act.kind === "close") return commitAndPrompt();
     if (act.kind === "undo") return undo();
-    if (act.kind === "ask-thickness") { say(act.message); emitPrompt(act.message); return Promise.resolve(); }
+    if (act.kind === "ask-thickness") { say(act.message); emitPrompt(act.message, "length"); return Promise.resolve(); }
     tell(act.message, "error", "UNREADABLE_INPUT");
     return Promise.resolve();
   }
@@ -562,7 +562,7 @@ export function create(container, opts = {}) {
     },
     // API 5 ("engine", "theme"; ADR 0043, Proposed (prototype)).
     on: (type, fn) => events.on(type, fn),
-    commands: () => commandList(version),
+    commands: () => commandList(version), getParam: (key) => params[key],
     command(name) {
       if (typeof name !== "string" || !knownCommand(version, name) || (readOnly && name !== "select")) return false;
       switchTool(name, "cancelled");
