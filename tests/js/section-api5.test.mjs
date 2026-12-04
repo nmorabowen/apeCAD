@@ -61,9 +61,9 @@ function mount(opts = {}) {
   return { ed, root, canvas, container, listeners, heard, fire, of: (type) => heard.filter(([t]) => t === type).map(([, p]) => p) };
 }
 
-test("API 5 is additive: API_VERSION stays 4 and API_FEATURES lists engine then theme, frozen", () => {
+test("API 5 is additive: API_VERSION stays 4 and API_FEATURES lists engine, theme, then osnap, frozen", () => {
   assert.equal(API_VERSION, 4);
-  assert.deepEqual([...API_FEATURES], ["engine", "theme"]);
+  assert.deepEqual([...API_FEATURES], ["engine", "theme", "osnap"]); // osnap: ADR 0043 Errata 1
   assert.ok(Object.isFrozen(API_FEATURES));
   assert.deepEqual([...EVENTS], ["prompt", "command", "cursor", "view", "drafting", "message", "transaction", "contextmenu"]);
 });
@@ -217,7 +217,9 @@ test("cursor, view and drafting events; getView/setView; getDrafting/setDrafting
   assert.deepEqual(m.ed.getDrafting(), { gridStepMm: 50, gridSnap: true, gridOn: true, ortho: false });
   assert.deepEqual(m.ed.setDrafting({ gridStepMm: 25, ortho: true }), { gridStepMm: 25, gridSnap: true, gridOn: true, ortho: true });
   assert.deepEqual(m.of("drafting").at(-1), { gridStepMm: 25, gridSnap: true, gridOn: true, ortho: true });
-  assert.throws(() => m.ed.setDrafting({ osnap: true }), /unknown setDrafting key "osnap"/);
+  assert.throws(() => m.ed.setDrafting({ snapAll: true }), /unknown setDrafting key "snapAll"/);
+  // Feature "osnap" reads `osnap` as an object {on, modes} (ADR 0043 Errata 1).
+  assert.throws(() => m.ed.setDrafting({ osnap: true }), /setDrafting\.osnap true is not an object of on, modes/);
   assert.throws(() => m.ed.setDrafting({ gridStepMm: 0 }), /gridStepMm must be a grid step/);
   const d = mount({ drafting: { gridStepMm: 10, ortho: true } });
   assert.deepEqual(d.ed.getDrafting(), { gridStepMm: 10, gridSnap: true, gridOn: true, ortho: true });

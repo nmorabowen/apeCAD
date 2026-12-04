@@ -6,12 +6,13 @@
 
 import { checkDraftingParam, DRAFTING_DEFAULTS } from "./drafting.js";
 import { LENGTH_UNITS, lengthText } from "./input-parse.js";
+import { AID_KEYS } from "./osnap-session.js";
 
 export { LENGTH_UNITS, lengthText };
 
 // The API 5 features this client has, frozen in the order they land. `API_VERSION` stays 4
 // until the last one (`annotations`) lands; a host checks for the feature it calls.
-export const API_FEATURES = Object.freeze(["engine", "theme"]);
+export const API_FEATURES = Object.freeze(["engine", "theme", "osnap"]);
 
 const show = (value) => {
   try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
@@ -30,14 +31,17 @@ export function lengthUnitOption(value) {
 }
 
 // `drafting` (create) and `setDrafting` (a patch): the drafting params by name; each value is
-// checked as `setParam` checks it, and any other key is refused by name.
+// checked as `setParam` checks it, and any other key is refused by name. Feature "osnap"'s keys
+// (`osnap`, `polar`, `otrack`) pass here and are read by `osnap-session.js::aidsPatch`.
 export const DRAFTING_KEYS = Object.freeze(Object.keys(DRAFTING_DEFAULTS));
 export function draftingPatch(value, where = "drafting") {
   if (value === undefined || value === null) return {};
-  if (typeof value !== "object" || Array.isArray(value)) throw new Error(`APECADSection: ${where} ${show(value)} is not an object of ${DRAFTING_KEYS.join(", ")}`);
+  const known = [...DRAFTING_KEYS, ...AID_KEYS].join(", ");
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error(`APECADSection: ${where} ${show(value)} is not an object of ${known}`);
   const out = {};
   for (const [key, v] of Object.entries(value)) {
-    if (!DRAFTING_KEYS.includes(key)) throw new Error(`APECADSection: unknown ${where} key "${key}", expected ${DRAFTING_KEYS.join(", ")}`);
+    if (AID_KEYS.includes(key)) continue;
+    if (!DRAFTING_KEYS.includes(key)) throw new Error(`APECADSection: unknown ${where} key "${key}", expected ${known}`);
     checkDraftingParam(key, v);
     out[key] = v;
   }

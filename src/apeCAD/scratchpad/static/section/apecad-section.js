@@ -4,16 +4,19 @@
 // Zero CDN URLs, no innerHTML, no module-scope DOM access.
 
 import { createViewport, hitTestSection, OVERLAY_TOKENS_DARK, PALETTE_DARK, renderSectionCanvas } from "./canvas2d.js";
-import { chromeOptions, el, fillPanels, getDoc } from "./dom-kit.js";
+import { chromeOptions, createShell, el, fillPanels, getDoc, mountShell } from "./dom-kit.js";
 import {
   checkDraftingParam, commandKey, createDraftingBar, cursorPoint, DRAFTING_DEFAULTS, ghostFor, isMultiPoint,
-  keepFocusOnPress, minPoints, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
+  minPoints, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
 } from "./drafting.js";
 import { createEmitter, EVENTS } from "./emitter.js";
 import { API_FEATURES, confirmOption, DRAFTING_KEYS, draftingPatch, keysOption, LENGTH_UNITS, lengthText, lengthUnitOption } from "./embed-options.js";
 import { createGestures } from "./gestures.js";
 import { paintCentroid, parseGlyphs } from "./glyphs.js";
 import { parseInput, snapPoint2D } from "./input-parse.js";
+import { OSNAP_MODES } from "./osnap.js";
+import { paintOsnap } from "./osnap-paint.js";
+import { AID_F_KEYS, aidsPatch, createOsnap } from "./osnap-session.js";
 import { createOverlayController, MAX_OVERLAY_PRIMITIVES, parseOverlay } from "./overlay.js";
 import { checkTheme, readCssTheme, resolveTheme, THEME_ROLES, themeTokens } from "./section-theme.js";
 import { applyViewPatch, checkOps, commandList, knownCommand, promptPayload, TOOLS_V1, viewOf } from "./session.js";
@@ -21,7 +24,7 @@ import { createV2Tools, editVersion, followWithDraft, refusalText, TOOLS_V2 } fr
 import { buildDraftFromScene, httpTransport, mockTransport, normalizeScene, v1DraftOrNull } from "./transport.js";
 
 export const API_VERSION = 4; // 3 adds {version: 2} editing (C5-S4); 4 sync, chrome, setGlyphs (C8a)
-export { API_FEATURES, EVENTS, httpTransport, LENGTH_UNITS, MAX_OVERLAY_PRIMITIVES, mockTransport, parseInput, parseOverlay, snapPoint2D, THEME_ROLES };
+export { API_FEATURES, EVENTS, httpTransport, LENGTH_UNITS, MAX_OVERLAY_PRIMITIVES, mockTransport, OSNAP_MODES, parseInput, parseOverlay, snapPoint2D, THEME_ROLES };
 // The dark roles, as a host's stylesheet would set them (`section.css` ships them too).
 export const DARK_THEME = Object.freeze(themeTokens(PALETTE_DARK, OVERLAY_TOKENS_DARK));
 const READ_ONLY = Object.freeze({ ok: false, status: 422, error: Object.freeze({ code: "READ_ONLY", message: "Editor is read-only" }) });
@@ -69,67 +72,27 @@ export function create(container, opts = {}) {
     ...(opts.params || {}), ...draftingPatch(opts.drafting),
   };
   for (const [key, value] of Object.entries(params)) checkDraftingParam(key, value);
+  const createAids = aidsPatch(opts.drafting);
 
   if (!hostKeys && (container.tabIndex === undefined || container.tabIndex < 0)) container.tabIndex = 0;
 
-  const root = el(doc, "div", chrome.bare ? "apecad-section-root apecad-section-bare" : "apecad-section-root");
-  const toolbar = el(doc, "div", "apecad-section-toolbar");
-  const stage = el(doc, "div", "apecad-section-stage");
-  const canvas = el(doc, "canvas", "apecad-section-canvas");
-  const sidebar = el(doc, "div", "apecad-section-sidebar");
-  const propsBox = el(doc, "div", "apecad-section-props");
-  const warnBox = el(doc, "div", "apecad-section-warnings");
-  const overlayBox = el(doc, "div", "apecad-section-overlay");
-  const bottomBar = el(doc, "div", "apecad-section-bottom");
-  const promptLabel = el(doc, "span", "apecad-section-prompt", "Ready");
-  const cmdInput = el(doc, "input", "apecad-section-cmd");
-  cmdInput.type = "text";
-  cmdInput.placeholder = unit === "mm" ? "x,y (mm)  @dx,dy  @r<deg  500 (mm)  t 250 (mm)  c  u" : `x,y (${unit})  @dx,dy  @r<deg  20 (${unit})  t  c  u`;
-  if (readOnly) cmdInput.disabled = true;
-  const statusLabel = el(doc, "span", "apecad-section-status", "0 bars");
   const home = hostKeys ? null : container; // with keys "host" nothing here takes the focus
-
-  const toolButtons = new Map();
-  const button = (label, onClick, data = {}) => {
-    const btn = el(doc, "button", "apecad-section-btn", label);
-    btn.type = "button";
-    Object.assign(btn.dataset, data);
-    btn.addEventListener("click", onClick);
-    keepFocusOnPress(btn, doc, home); // Enter and Space go on drawing (#438 review)
-    toolbar.appendChild(btn);
-    return btn;
-  };
-  if (!readOnly) {
-    for (const [id, label] of version === 2 ? TOOLS_V2 : TOOLS_V1) toolButtons.set(id, button(label, () => setTool(id), { tool: id }));
-    button("Undo", () => { void undo(); });
-    button("Redo", () => { void redo(); });
-    if (version === 2) button("Explode", () => { void explode(); }, { action: "explode" });
-  }
-  button("Fit", () => fitView());
-
-  stage.appendChild(canvas);
-  sidebar.appendChild(propsBox);
-  sidebar.appendChild(warnBox);
-  sidebar.appendChild(overlayBox);
-  if (chrome.sidebar) stage.appendChild(sidebar);
+  const shell = createShell({
+    doc, chrome, unit, readOnly, home, tools: version === 2 ? TOOLS_V2 : TOOLS_V1,
+    on: { tool: (id) => setTool(id), undo: () => { void undo(); }, redo: () => { void redo(); }, explode: version === 2 ? () => { void explode(); } : null, fit: () => fitView() },
+  });
+  const { root, canvas, propsBox, warnBox, overlayBox, promptLabel, cmdInput, statusLabel, toolButtons } = shell;
   const say = (text) => { promptSerial += 1; promptLabel.textContent = text; };
   // A message a step posted (a refusal, a value set): shown in the prompt, and the `message` event.
   const tell = (shown, level = "info", code = null, text = shown) => { say(shown); events.emit("message", { level, text, code }); };
   const refused = (res) => tell(refusalText(res), "error", res?.error?.code ?? null, res?.error?.message || "the operation was refused");
   const drafting = createDraftingBar({ doc, el, params, setParam, say: (t) => tell(t, "error", "INVALID_GRID_STEP"), readOnly, home, unit });
-  if (chrome.prompt) bottomBar.appendChild(promptLabel);
-  if (chrome.commandLine) bottomBar.appendChild(cmdInput);
-  if (chrome.statusRow) bottomBar.appendChild(statusLabel);
-  if (chrome.statusRow) bottomBar.appendChild(drafting.node); // the status row: hint, x,y readout, grid step, toggles
-  if (chrome.toolbar) root.appendChild(toolbar);
-  root.appendChild(stage);
-  if (chrome.prompt || chrome.commandLine || chrome.statusRow) root.appendChild(bottomBar);
-  if (typeof container.appendChild === "function") container.appendChild(root);
-  else if (Array.isArray(container.children)) container.children.push(root);
-  else container.children = [root];
+  mountShell(shell, chrome, drafting.node, container);
   theme = resolveTheme(readCssTheme(root), hostTheme); // the page's --apecad-* roles, then the host's
 
   const view = createViewport(canvas);
+  const osnap = createOsnap({ view, scene: () => scene, params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), redraw: () => redraw() });
+  osnap.set(createAids, params, params.ortho === true && opts.drafting?.ortho === true);
   const v2 = version === 2 ? createV2Tools({
     getScene: () => scene, params, selectedIds, applyOp: (op) => commit([op]),
     gesture: () => gesturePts,
@@ -153,11 +116,12 @@ export function create(container, opts = {}) {
     if (disposed) return;
     const centroid = glyphs.centroid_mm, pal = theme.palette;
     renderSectionCanvas(canvas, view, {
-      scene, selectedIds, snap: snapState, ghost: ghostState, gridOn: params.gridOn, gridStepMm: params.gridStepMm, palette: pal,
+      scene, selectedIds, snap: osnap.active() ? null : snapState, ghost: ghostState, gridOn: params.gridOn, gridStepMm: params.gridStepMm, palette: pal,
       drawOverlay: overlay.active ? (ctx, v) => overlay.paint(ctx, v, "field") : null,
       drawMarkers: overlay.active ? (ctx, v) => overlay.paint(ctx, v, "markers") : null, // over the ink (C8b)
       drawGlyphs: centroid ? (ctx, v) => paintCentroid(ctx, v, centroid, pal) : null, // over the section ink (C8b)
     });
+    if (osnap.active() && canvas.getContext) paintOsnap(canvas.getContext("2d"), view, { state: snapState, acquired: osnap.acquired(), sp: cursorSp, tip: osnap.tip(snapState), palette: pal });
     updateStatusAndProps();
     overlay.refresh();
     const shown = `${view.scale},${view.panX},${view.panY},${view.width},${view.height}`;
@@ -311,6 +275,7 @@ export function create(container, opts = {}) {
     gestureBarIds = [];
     ghostState = null;
     v2?.reset();
+    osnap.reset();
     pendingThickness = false;
     for (const [id, btn] of toolButtons.entries()) btn.classList.toggle("active", id === activeTool);
     if (prev !== activeTool && prev !== "select") events.emit("command", { name: prev, title: toolName(prev), phase: "end", ended });
@@ -338,10 +303,10 @@ export function create(container, opts = {}) {
     drafting.setReadout(snapState.point);
     updateGhost(snapState.point);
     const snap = snapState.snapped && snapState.kind !== "grid" ? { mode: snapState.kind, id: snapState.id ?? null } : null;
-    events.emit("cursor", { world: snapState.point.slice(), snap });
+    events.emit("cursor", osnap.active() ? osnap.payload(snapState) : { world: snapState.point.slice(), snap });
   }
 
-  const getDrafting = () => Object.fromEntries(DRAFTING_KEYS.map((k) => [k, params[k]]));
+  const getDrafting = () => osnap.drafting(Object.fromEntries(DRAFTING_KEYS.map((k) => [k, params[k]])));
   function setParam(key, value) {
     checkDraftingParam(key, value);
     params[key] = value;
@@ -351,7 +316,9 @@ export function create(container, opts = {}) {
     if (DRAFTING_KEYS.includes(key)) events.emit("drafting", getDrafting());
   }
   function setDrafting(patch) {
-    Object.assign(params, draftingPatch(patch, "setDrafting"));
+    const base = draftingPatch(patch, "setDrafting"), aids = aidsPatch(patch, "setDrafting");
+    Object.assign(params, base);
+    osnap.set(aids, params, base.ortho);
     drafting.refresh();
     followCursor();
     redraw();
@@ -370,6 +337,7 @@ export function create(container, opts = {}) {
   // A point, then the next step's prompt; a message the step posted (a refusal) stays instead.
   async function handlePointInput(pt, hit = null, typed = false) {
     if (readOnly) return;
+    osnap.taken(); // a one-shot override is used up
     const serial = promptSerial;
     await gestures.pointInput(pt, hit, typed);
     if (promptSerial === serial) showPrompt();
@@ -382,7 +350,7 @@ export function create(container, opts = {}) {
     return [(evt.clientX ?? evt.offsetX ?? 0) - rect.left, (evt.clientY ?? evt.offsetY ?? 0) - rect.top];
   }
 
-  const pointAt = (sp) => cursorPoint({ sp, view, scene, params, tool: activeTool, pts: gesturePts });
+  const pointAt = (sp) => (osnap.active() ? osnap.resolve(sp) : cursorPoint({ sp, view, scene, params, tool: activeTool, pts: gesturePts }));
 
   const onMouseMove = (evt) => {
     const sp = canvasCoords(evt);
@@ -392,7 +360,7 @@ export function create(container, opts = {}) {
     redraw();
   };
   // Off the canvas: the `cursor` event says so; the ghost keeps following the last position (#438).
-  const onMouseLeave = () => { events.emit("cursor", { world: null, snap: null }); };
+  const onMouseLeave = () => { events.emit("cursor", osnap.active() ? osnap.payload(null) : { world: null, snap: null }); };
 
   const onMouseDown = (evt) => {
     if (evt.button === 1 || (evt.button === 0 && evt.altKey)) { panDrag = canvasCoords(evt); return; }
@@ -402,6 +370,7 @@ export function create(container, opts = {}) {
     const sp = (cursorSp = canvasCoords(evt));
     snapState = pointAt(sp);
     if (snapState.closes) { void finish(); return; }
+    if (osnap.active() && osnap.click(snapState)) { redraw(); return; } // a refusal, or a host's getPoint
     void handlePointInput(snapState.point, hitTestSection(sp, view, scene));
   };
 
@@ -449,6 +418,7 @@ export function create(container, opts = {}) {
   // Esc: the tool and any shape in progress are dropped (Select is active); a second Esc clears
   // the selection.
   function cancel() {
+    if (osnap.cancelPoint()) { followCursor(); redraw(); return; } // a host's getPoint goes first
     pendingThickness = false;
     if (activeTool !== "select" || gestureCount() > 0) { switchTool("select", "cancelled"); return; }
     v2?.select(null);
@@ -478,6 +448,8 @@ export function create(container, opts = {}) {
   // A submitted command line (`drafting.js::readCommand`), or API 5's `input(text)`.
   function submit(raw) {
     const last = gesturePts[gesturePts.length - 1] || null;
+    const aid = osnap.active() && !pendingThickness ? osnap.typed(raw, last) : null; // an override, a tracked distance, a getPoint
+    if (aid) { followCursor(); redraw(); return aid.point ? handlePointInput(aid.point, null, true) : Promise.resolve(); }
     const ortho = params.ortho && takesOrtho(activeTool, gesturePts.length);
     const act = readCommand(raw, { pendingThickness, last, cursor: snapState?.point ?? null, ortho, thickness_mm: params.thickness_mm, unit });
     pendingThickness = act.kind === "ask-thickness";
@@ -506,7 +478,7 @@ export function create(container, opts = {}) {
     }
     const pt = value?.point;
     if (Array.isArray(pt) && pt.length === 2 && pt.every((v) => typeof v === "number" && Number.isFinite(v))) {
-      await handlePointInput([pt[0], pt[1]], null, true);
+      if (!osnap.given([pt[0], pt[1]])) await handlePointInput([pt[0], pt[1]], null, true);
       return { ok: true };
     }
     if (typeof value?.option === "string" && /^[a-z]+$/i.test(value.option)) { await submit(value.option); return { ok: true }; }
@@ -524,6 +496,7 @@ export function create(container, opts = {}) {
     cmdInput, stepInput: drafting.stepInput, readOnly, cancel, deleteSelection, typeIntoCommandLine, submit,
     undo: () => void undo(), redo: () => void redo(), finish: () => void finish(),
     toggle: (key) => setParam(key, !params[key]),
+    aidKey: (key) => osnap.on() && Object.hasOwn(AID_F_KEYS, key) && Boolean(setDrafting(osnap.toggled(AID_F_KEYS[key]))),
   };
   const onKeyDown = (evt) => { if (!disposed) routeKey(evt, keyCtx); };
   const onCmdKeyDown = (evt) => { if (!disposed) commandKey(evt, keyCtx); };
@@ -572,9 +545,15 @@ export function create(container, opts = {}) {
     getView: () => viewOf(view),
     setView(patch) { applyViewPatch(view, patch); followCursor(); redraw(); return viewOf(view); },
     getDrafting, setDrafting, setTheme,
+    // Feature "osnap" (ADR 0043 Errata 1): a host's one point, a one-shot override, and its
+    // construction lines to snap to until they are document entities (feature "annotations").
+    getPoint: (o) => { const p = osnap.getPoint(o); followCursor(); redraw(); return p; },
+    osnapOverride(text) { const m = osnap.setOverride(text); if (m !== undefined) { followCursor(); redraw(); } return m === undefined ? { ok: false } : { ok: true, override: m }; },
+    setConstructionLines(lines) { osnap.setLines(lines); followCursor(); redraw(); },
     getTheme: () => themeTokens(theme.palette, theme.overlay),
     dispose() {
       disposed = true;
+      osnap.dispose();
       events.clear();
       canvas.removeEventListener("mousemove", onMouseMove);
       canvas.removeEventListener("mouseleave", onMouseLeave);

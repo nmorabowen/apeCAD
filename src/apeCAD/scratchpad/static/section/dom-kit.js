@@ -4,6 +4,7 @@
 // status and props panels (`fillPanels`). No module-scope DOM access.
 
 import { displayList, entityTitle } from "./display2d.js";
+import { keepFocusOnPress } from "./drafting.js";
 
 function makeMockElement(tag) {
   const listeners = new Map();
@@ -35,6 +36,7 @@ function makeMockElement(tag) {
     getContext: () => ({
       save() {}, restore() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
       arc() {}, fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, setLineDash() {},
+      rect() {}, fillText() {}, measureText: (t) => ({ width: String(t).length * 7 }),
     }),
   };
   return el;
@@ -87,4 +89,64 @@ export function el(doc, tag, className = "", text = "") {
   if (className) node.className = className;
   if (text) node.textContent = text;
   return node;
+}
+
+// The client's own DOM: its root, toolbar (tool buttons, Undo, Redo, Explode in v2, Fit), stage
+// and canvas, sidebar panels and bottom row, moved unchanged out of `apecad-section.js::create`
+// (feature "osnap" needed its lines). `on`: {tool(id), undo(), redo(), explode() or null, fit()}.
+export function createShell({ doc, chrome, unit, readOnly, home, tools, on }) {
+  const root = el(doc, "div", chrome.bare ? "apecad-section-root apecad-section-bare" : "apecad-section-root");
+  const toolbar = el(doc, "div", "apecad-section-toolbar");
+  const stage = el(doc, "div", "apecad-section-stage");
+  const canvas = el(doc, "canvas", "apecad-section-canvas");
+  const sidebar = el(doc, "div", "apecad-section-sidebar");
+  const propsBox = el(doc, "div", "apecad-section-props");
+  const warnBox = el(doc, "div", "apecad-section-warnings");
+  const overlayBox = el(doc, "div", "apecad-section-overlay");
+  const bottomBar = el(doc, "div", "apecad-section-bottom");
+  const promptLabel = el(doc, "span", "apecad-section-prompt", "Ready");
+  const cmdInput = el(doc, "input", "apecad-section-cmd");
+  cmdInput.type = "text";
+  cmdInput.placeholder = unit === "mm" ? "x,y (mm)  @dx,dy  @r<deg  500 (mm)  t 250 (mm)  c  u" : `x,y (${unit})  @dx,dy  @r<deg  20 (${unit})  t  c  u`;
+  if (readOnly) cmdInput.disabled = true;
+  const statusLabel = el(doc, "span", "apecad-section-status", "0 bars");
+  const toolButtons = new Map();
+  const button = (label, onClick, data = {}) => {
+    const btn = el(doc, "button", "apecad-section-btn", label);
+    btn.type = "button";
+    Object.assign(btn.dataset, data);
+    btn.addEventListener("click", onClick);
+    keepFocusOnPress(btn, doc, home); // Enter and Space go on drawing (#438 review)
+    toolbar.appendChild(btn);
+    return btn;
+  };
+  if (!readOnly) {
+    for (const [id, label] of tools) toolButtons.set(id, button(label, () => on.tool(id), { tool: id }));
+    button("Undo", () => on.undo());
+    button("Redo", () => on.redo());
+    if (on.explode) button("Explode", () => on.explode(), { action: "explode" });
+  }
+  button("Fit", () => on.fit());
+  stage.appendChild(canvas);
+  sidebar.appendChild(propsBox);
+  sidebar.appendChild(warnBox);
+  sidebar.appendChild(overlayBox);
+  if (chrome.sidebar) stage.appendChild(sidebar);
+  return { root, toolbar, stage, canvas, propsBox, warnBox, overlayBox, bottomBar, promptLabel, cmdInput, statusLabel, toolButtons };
+}
+
+// The shell's bottom row (prompt, command line, status and the drafting bar) and the root, in
+// the container.
+export function mountShell(shell, chrome, draftingNode, container) {
+  const { bottomBar, root } = shell;
+  if (chrome.prompt) bottomBar.appendChild(shell.promptLabel);
+  if (chrome.commandLine) bottomBar.appendChild(shell.cmdInput);
+  if (chrome.statusRow) bottomBar.appendChild(shell.statusLabel);
+  if (chrome.statusRow) bottomBar.appendChild(draftingNode); // the status row: hint, x,y readout, grid step, toggles
+  if (chrome.toolbar) root.appendChild(shell.toolbar);
+  root.appendChild(shell.stage);
+  if (chrome.prompt || chrome.commandLine || chrome.statusRow) root.appendChild(bottomBar);
+  if (typeof container.appendChild === "function") container.appendChild(root);
+  else if (Array.isArray(container.children)) container.children.push(root);
+  else container.children = [root];
 }

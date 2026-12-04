@@ -262,6 +262,7 @@ export function routeKey(evt, ctx) {
   const altGr = (typeof evt.getModifierState === "function" && evt.getModifierState("AltGraph") === true) || (evt.ctrlKey && evt.altKey);
   const mod = (evt.ctrlKey || evt.metaKey) && !altGr;
   if (Object.hasOwn(F_KEYS, key)) { prevent(); ctx.toggle(F_KEYS[key]); return; }
+  if (typeof ctx.aidKey === "function" && ctx.aidKey(key)) { prevent(); return; } // F3, F10, F11 (feature "osnap")
   if (mod && key.toLowerCase() === "z") { prevent(); if (evt.shiftKey) ctx.redo(); else ctx.undo(); return; }
   if (mod && key.toLowerCase() === "y") { prevent(); ctx.redo(); return; }
   if (key === "Escape" && target !== ctx.cmdInput) { ctx.cancel(); return; } // the command line's is `commandKey`'s
