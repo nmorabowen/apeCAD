@@ -36,7 +36,7 @@ function mount(opts = {}) {
   return { ed, root: container.children[0] };
 }
 
-const INK = ["concreteEdge", "steelEdge", "voidEdge", "legAxis", "coverRing", "centreRing", "rebar", "hoop", "crosstie", "circularTie", "selected", "ghost", "snap", "warn", "originGlyph"];
+const INK = ["concreteEdge", "steelEdge", "voidEdge", "legAxis", "coverRing", "centreRing", "rebar", "hoop", "crosstie", "circularTie", "selected", "ghost", "snap", "crossing", "warn", "originGlyph"];
 
 test("the theme feature is listed, and every PALETTE key and overlay role is a --apecad-* role", () => {
   assert.ok(API_FEATURES.includes("theme"));

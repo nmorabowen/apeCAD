@@ -30,6 +30,8 @@ export const PALETTE = {
   ghost: "#2f74ad",
   ghostFill: "rgba(47, 116, 173, 0.14)",
   snap: "#c64a1a",
+  // ADR 0043 Errata 2: the crossing box and the rollover of the object a click would take.
+  crossing: "#2e7d32",
   warn: "#c64a1a",
   // C8b (RGc3 F7): the axes and origin glyph, in the render's annotation blue (ADR-004).
   originGlyph: "#000077",
@@ -78,6 +80,7 @@ export const PALETTE_DARK = Object.freeze({
   ghost: "#5fa3de",
   ghostFill: "rgba(95, 163, 222, 0.16)",
   snap: "#e2703a",
+  crossing: "#66bb6a",
   warn: "#e2703a",
   originGlyph: "#8c9cf0",
 });
