@@ -10,6 +10,8 @@ from apeCAD.entities import (
     Bezier,
     Box,
     Circle,
+    ConstructionLine,
+    Dimension,
     Ellipse,
     Entity,
     EntityId,
@@ -129,6 +131,8 @@ def _drawable(
         return _box(entity)
     if isinstance(entity, Solid):
         return _solid(entities, entity)
+    if isinstance(entity, ConstructionLine | Dimension):
+        return None  # the Construction layer is drawn apart (render/construction.py, ADR 0044)
     return section_drawable(entities, entity, tol_mm)  # the section-mode kinds (ADR 0024)
 
 

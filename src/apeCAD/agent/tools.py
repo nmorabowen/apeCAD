@@ -62,6 +62,8 @@ RENDER_DEFAULTS: dict[str, object] = {
     "format": "svg",
     "save_to": None,
     "overlay": None,
+    "annotations": "all",
+    "length_unit": "mm",
 }
 
 
@@ -217,6 +219,8 @@ def render(session: Session, *, root: Path | None = None, **params: object) -> E
             "save_to": opt_str("save_to", values["save_to"]),
             "root": root,
             "overlay": values["overlay"],  # validated by render/overlay.py, named on refusal
+            "annotations": as_str("annotations", values["annotations"]),  # ADR 0044
+            "length_unit": as_str("length_unit", values["length_unit"]),
         }
         if fmt == "png":
             png_result = render_png(session.document, **kwargs)

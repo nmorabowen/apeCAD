@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 
+from apeCAD.annotations import ANNOTATION_KINDS
 from apeCAD.entities import (
     Arc,
     Bar,
@@ -66,8 +67,8 @@ def not_drawn(entities: Mapping[EntityId, Entity], draw_ids: Iterable[EntityId])
     skipped: list[EntityId] = []
     for i in sorted(draw_ids):
         entity = entities.get(i)
-        if entity is None or isinstance(entity, SKETCH_KINDS):
-            continue
+        if entity is None or isinstance(entity, (*SKETCH_KINDS, *ANNOTATION_KINDS)):
+            continue  # an annotation is drawn on the Construction layer (ADR 0044)
         if isinstance(entity, SectionTemplate):
             continue
         if section_drawable(entities, entity, None) is None:

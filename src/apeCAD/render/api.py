@@ -13,6 +13,7 @@ from apeCAD.document import Document
 from apeCAD.entities import Box, EntityId, Solid
 from apeCAD.errors import TOO_LARGE
 from apeCAD.render.annotate import plan_layout, section_notes
+from apeCAD.render.construction import ANNOTATION_MODES, LENGTH_UNITS, construction_svg
 from apeCAD.render.overlay import Overlay, OverlayError, as_overlay, overlay_svg
 from apeCAD.render.scene import Drawable, closure, drawables, entity_map
 from apeCAD.render.svg import TextOptions, Viewport, write_svg
@@ -94,6 +95,8 @@ def render_svg(
     root: Path | None = None,
     annotate: bool = True,
     overlay: Overlay | Mapping[str, object] | None = None,
+    annotations: str = "all",
+    length_unit: str = "mm",
 ) -> RenderResult:
     """Orthographic wireframe SVG of the draft (spec agent-surface-mcp §4 `render`).
 
@@ -106,7 +109,17 @@ def render_svg(
     `overlay` (an `apeCAD.section-overlay` v1 or v2, ADR 0041 and its Errata E1) is drawn
     above the section on the `top` view only; it never moves the fit and is never stored.
     The result echoes it: `overlay_drawn`, its `revision` and its `section_sha256` unchanged.
+    `annotations` (ADR 0044) draws the Construction layer on the `top` view: "all" (the
+    construction lines and the dimensions, the default), "dimensions" or "none"; a dimension's
+    value is written in `length_unit` (mm, cm, m or in). A document without annotations
+    renders byte for byte as before.
     """
+    if annotations not in ANNOTATION_MODES:
+        modes = ", ".join(ANNOTATION_MODES)
+        raise RenderArgumentError(f"annotations must be one of {modes}, got {annotations!r}")
+    if length_unit not in LENGTH_UNITS:
+        units = ", ".join(LENGTH_UNITS)
+        raise RenderArgumentError(f"length_unit must be one of {units}, got {length_unit!r}")
     shown = None if overlay is None else _overlay(overlay)
     width_px = _clamp_size("width", width)
     height_px = _clamp_size("height", height)
@@ -147,6 +160,10 @@ def render_svg(
     svg = write_svg(
         chosen, viewport, items, marked, TextOptions(labels, show_ids), layout, painted
     )
+    layer = construction_svg(entities, chosen, viewport, annotations, length_unit)
+    if layer:  # the Construction layer, last (ADR 0044)
+        end = svg.rindex("</svg>")
+        svg = f"{svg[:end]}{layer}{svg[end:]}"
     path = None if save_to is None else save_text(svg, save_to, root)
     low, high = viewport.extents_mm()
     return RenderResult(
@@ -289,6 +306,8 @@ def render_png(
     root: Path | None = None,
     annotate: bool = True,
     overlay: Overlay | Mapping[str, object] | None = None,
+    annotations: str = "all",
+    length_unit: str = "mm",
 ) -> PngResult:
     """Orthographic wireframe PNG of the draft (spec agent-surface-mcp §4 `render`, stage S7).
 
@@ -316,6 +335,8 @@ def render_png(
         root=root,
         annotate=annotate,
         overlay=overlay,
+        annotations=annotations,
+        length_unit=length_unit,
     )
     png = bytes(
         resvg_py.svg_to_bytes(

@@ -220,6 +220,9 @@ TOOLS: dict[str, McpTool] = {
                 # 0041 and Errata E1): drawn on the top view, never stored. The tool body
                 # validates it field by field.
                 "overlay": {"type": ["object", "null"]},
+                # The Construction layer (ADR 0044): lines and dimensions, or none.
+                "annotations": {"enum": ["all", "dimensions", "none"]},
+                "length_unit": {"enum": ["mm", "cm", "m", "in"]},
             },
             lambda t, a: t.render(a["document"], **_rest(a)),
             ("document",),
