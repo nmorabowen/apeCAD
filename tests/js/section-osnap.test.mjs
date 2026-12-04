@@ -168,6 +168,10 @@ test("object snap tracking: a hovered bar centre is acquired, the cursor aligns 
   m.move([-152, -252]);
   assert.equal(m.cursor().snap.mode, "barcentre");
   await tick(520);
+  // The acquisition itself is a cursor event (no mouse move needed), and resting longer does not release it.
+  assert.deepEqual(m.cursor().tracking.acquired, [{ point: [-150, -250], mode: "barcentre" }]);
+  await tick(520);
+  assert.equal(m.cursor().tracking.acquired.length, 1);
   m.move([60, -247]);
   const c = m.cursor();
   near(c.world, [60, -250]);

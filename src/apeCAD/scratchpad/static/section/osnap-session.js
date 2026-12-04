@@ -59,7 +59,7 @@ export function aidsPatch(value, where = "drafting") {
 // ctx: {view, scene(), params, tool(), pts(), unit, tell(text, level, code), redraw()}.
 export function createOsnap(ctx) {
   const aids = { osnap: { on: true, modes: [...DEFAULT_OSNAP_MODES] }, polar: { on: false, incrementDeg: 45 }, otrack: false };
-  let on = false, override = null, acquired = [], pending = null, asked = null, xlines = [], cache = null, last = null;
+  let on = false, override = null, acquired = [], held = null, pending = null, asked = null, xlines = [], cache = null, last = null;
 
   const geometry = () => {
     const scene = ctx.scene();
@@ -110,9 +110,12 @@ export function createOsnap(ctx) {
   }
 
   // Object snap tracking: a snap point hovered ~half a second is acquired (again: released).
+  // `held`: the point just toggled; it is not toggled again until the cursor leaves it.
   function acquire(s) {
-    if (!aids.otrack || !s.asking || !s.mode) { stopAcquire(); return; }
+    if (!aids.otrack || !s.asking || !s.mode) { stopAcquire(); held = null; return; }
     const at = s.point, mode = s.mode;
+    if (held && dist(held, at) < 1e-9) return;
+    held = null;
     if (pending && dist(pending.point, at) < 1e-9) return;
     stopAcquire();
     pending = {
@@ -123,7 +126,8 @@ export function createOsnap(ctx) {
         const i = acquired.findIndex((a) => dist(a.point, at) < 1e-9);
         if (i >= 0) acquired.splice(i, 1);
         else if (acquired.push({ point: at.slice(), mode }) > MAX_ACQUIRED) acquired.shift();
-        ctx.redraw();
+        held = at;
+        ctx.tracked(); // the cursor is resolved again: its event and the paint carry the change
       }, ACQUIRE_MS),
     };
   }
@@ -152,7 +156,7 @@ export function createOsnap(ctx) {
     return { world: s.point.slice(), snap: s.mode ? { mode: s.mode, ids } : null, tracking, override, tip: tip(s) };
   }
 
-  const reset = () => { override = null; acquired = []; stopAcquire(); };
+  const reset = () => { override = null; acquired = []; held = null; stopAcquire(); };
   const answer = (value) => { const a = asked; asked = null; a?.resolve(value); };
   const taken = (s, point, typed) => ({ point: point.slice(), raw: (s?.raw ?? point).slice(), snap: !typed && s?.mode ? { mode: s.mode, ids: [...new Set(s.refs.map((r) => r.id).filter((id) => id != null))] } : null, typed });
 

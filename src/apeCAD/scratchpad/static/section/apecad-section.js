@@ -91,7 +91,7 @@ export function create(container, opts = {}) {
   theme = resolveTheme(readCssTheme(root), hostTheme); // the page's --apecad-* roles, then the host's
 
   const view = createViewport(canvas);
-  const osnap = createOsnap({ view, scene: () => scene, params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), redraw: () => redraw() });
+  const osnap = createOsnap({ view, scene: () => scene, params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), tracked: () => { followCursor(); redraw(); } });
   osnap.set(createAids, params, params.ortho === true && opts.drafting?.ortho === true);
   const v2 = version === 2 ? createV2Tools({
     getScene: () => scene, params, selectedIds, applyOp: (op) => commit([op]),
