@@ -12,6 +12,7 @@ from apeCAD.draft.state import DraftState
 from apeCAD.entities import (
     Bar,
     CircleBoundary,
+    CircularTie,
     ConcreteFace,
     CoverGuide,
     Crosstie,
@@ -407,19 +408,22 @@ def set_bar_size(state: DraftState, op: SetBarSize) -> SetBarSize:
     diameter = diameter_of(op.designation)
     for entity_id in op.entity_ids:
         bar = state.require_bar(entity_id)
-        state.entities[entity_id] = replace(
-            bar, designation=op.designation, diameter_mm=diameter
-        )
+        state.entities[entity_id] = replace(bar, designation=op.designation, diameter_mm=diameter)
     return op
 
 
 def set_material(state: DraftState, op: SetMaterial) -> SetMaterial:
-    """Rename the material of v1 and v2 faces; a void face takes none.
+    """Rename the material of v1 and v2 faces, or of bars (their steel); a void face takes
+    none.
 
-    A bar's steel is named when it is added (`AddBar`, `AddBarsOnCircle`).
+    A bar's steel is first named when it is added (`AddBar`, `AddBarsOnCircle`); naming it
+    here is additive (ADR 0043 Errata 6): before, a bar id was refused.
     """
     for entity_id in op.entity_ids:
         target = state.entities.get(entity_id)
+        if isinstance(target, Bar):
+            state.entities[entity_id] = replace(target, material=op.material)
+            continue
         if isinstance(target, SectionFace) and target.role == "void":
             raise DocumentError(f"entity {entity_id} is a void face, which takes no material")
         if isinstance(target, SectionFace):
@@ -431,11 +435,15 @@ def set_material(state: DraftState, op: SetMaterial) -> SetMaterial:
 
 
 def set_transverse(state: DraftState, op: SetTransverse) -> SetTransverse:
-    """Size, spacing or hooks of hoops and crossties; a None field keeps its value."""
+    """Size, spacing or hooks of hoops and crossties, and size and pitch of circular ties (a
+    spiral's pitch, a circular hoop's spacing: `spacing_mm`); a None field keeps its value."""
     for entity_id in op.entity_ids:
         tie = state.entities.get(entity_id)
+        if isinstance(tie, CircularTie):
+            state.entities[entity_id] = _circular_detail(entity_id, tie, op)
+            continue
         if not isinstance(tie, (Hoop, Crosstie)):
-            raise DocumentError(f"entity {entity_id} is not a hoop or a crosstie")
+            raise DocumentError(f"entity {entity_id} is not a hoop, a crosstie or a circular tie")
         designation = tie.designation if op.designation is None else op.designation
         spacing = tie.spacing_mm if op.spacing_mm is None else op.spacing_mm
         common = {
@@ -465,6 +473,31 @@ def set_transverse(state: DraftState, op: SetTransverse) -> SetTransverse:
                 hooks = "135-90" if require_crosstie_hooks(op.hooks) == "135-90" else "135-135"
             state.entities[entity_id] = _crosstie_detail(replace(tie, hooks=hooks, **common), op)
     return op
+
+
+def _circular_detail(entity_id: EntityId, tie: CircularTie, op: SetTransverse) -> CircularTie:
+    """A circular tie's size and pitch (ADR 0043 Errata 6, additive): it has no hooks."""
+    if (
+        op.hooks is not None
+        or op.hook_defaults
+        or any(
+            value is not None
+            for value in (
+                op.hook_90_end,
+                op.bend_diameter_mm,
+                op.extension_135_mm,
+                op.extension_90_mm,
+            )
+        )
+    ):
+        raise DocumentError(f"entity {entity_id} is a circular tie: it takes no hooks")
+    designation = tie.designation if op.designation is None else op.designation
+    return replace(
+        tie,
+        designation=designation,
+        diameter_mm=diameter_of(designation),
+        pitch_mm=tie.pitch_mm if op.spacing_mm is None else op.spacing_mm,
+    )
 
 
 def _crosstie_detail(tie: Crosstie, op: SetTransverse) -> Crosstie:

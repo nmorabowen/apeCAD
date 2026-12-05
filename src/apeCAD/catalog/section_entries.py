@@ -33,8 +33,8 @@ _DESIGNATION = (
 )
 _SPACING = "Spacing along the member, mm; positive."
 _HOOK_DETAIL = {
-    "hook_90_end": "Which end carries the 90° hook of a \"135-90\" crosstie, \"A\" or "
-    "\"B\"; null is B. Alternate it from one crosstie to the next along the member "
+    "hook_90_end": 'Which end carries the 90° hook of a "135-90" crosstie, "A" or '
+    '"B"; null is B. Alternate it from one crosstie to the next along the member '
     "(ACI 318-25 §25.7.1.6).",
     "bend_diameter_mm": "Inside bend diameter of the hooks, mm, positive; null is ACI 318-25 "
     "Table 25.3.2's (4 db up to Ø16, 6 db above).",
@@ -81,7 +81,7 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
         "entity",
         {
             "point_ids": VERTICES + " At least 3, all at z = 0, forming a simple ring.",
-            "material": "Concrete material name, e.g. \"H30\"; a name, not a law.",
+            "material": 'Concrete material name, e.g. "H30"; a name, not a law.',
             "label": LABEL,
             "entity_id": OUTPUT_ID,
         },
@@ -121,7 +121,7 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
             "bar_ids": "Ids of the bars to enclose; the hull needs 3 non-collinear bars.",
             "designation": _DESIGNATION,
             "spacing_mm": _SPACING,
-            "hooks": "Hook intent; only \"135\".",
+            "hooks": 'Hook intent; only "135".',
             "label": LABEL,
             "entity_id": OUTPUT_ID,
         },
@@ -137,7 +137,7 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
             "bar_b_id": "The second bar; not the first.",
             "designation": _DESIGNATION,
             "spacing_mm": _SPACING,
-            "hooks": "\"135-135\" or \"135-90\"; \"90-90\" is refused.",
+            "hooks": '"135-135" or "135-90"; "90-90" is refused.',
             "label": LABEL,
             "entity_id": OUTPUT_ID,
             **_HOOK_DETAIL,
@@ -166,23 +166,27 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
     ),
     entry(
         SetMaterial,
-        "Set the material name of faces: v1 concrete faces, v2 concrete and steel faces.",
+        "Set the material name of faces (v1 concrete faces, v2 concrete and steel faces) or of "
+        "bars (their steel).",
         "none",
         {
-            "entity_ids": "Ids of the faces; a void face is refused (it takes no material).",
-            "material": "Material name, e.g. \"H30\" or \"A630-420H\"; a name, not a law.",
+            "entity_ids": "Ids of the faces or bars; a void face is refused (it takes no "
+            "material).",
+            "material": 'Material name, e.g. "H30" or "A630-420H"; a name, not a law.',
         },
         {"entity_ids": [5], "material": "H35"},
     ),
     entry(
         SetTransverse,
-        "Change the size, spacing or hooks of hoops and crossties; null keeps a value.",
+        "Change the size, spacing or hooks of hoops and crossties, or the size and pitch of "
+        "circular ties; null keeps a value.",
         "none",
         {
-            "entity_ids": ENTITY_IDS + " Hoops and crossties only.",
+            "entity_ids": ENTITY_IDS + " Hoops, crossties and circular ties (spirals and "
+            "circular hoops: size and spacing_mm, their pitch, only).",
             "designation": _DESIGNATION + " Null keeps it.",
             "spacing_mm": _SPACING + " Null keeps it.",
-            "hooks": "\"135\" for hoops; \"135-135\" or \"135-90\" for crossties. Null keeps it.",
+            "hooks": '"135" for hoops; "135-135" or "135-90" for crossties. Null keeps it.',
             **{
                 name: f"{text} Crossties only; null keeps it."
                 for name, text in _HOOK_DETAIL.items()
@@ -199,7 +203,7 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
         {
             "point_ids": VERTICES + " At least 3, all at z = 0, forming a simple ring; a "
             "bow-tie is refused. Every outline is solid (no role, ADR 0024 P3).",
-            "material": "Concrete material name, e.g. \"H30\"; a name, not a law.",
+            "material": 'Concrete material name, e.g. "H30"; a name, not a law.',
             "label": LABEL,
             "entity_id": OUTPUT_ID,
         },
@@ -223,7 +227,7 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
             "point_ids": VERTICES + " The open wall axis, at least 2 points, all at z = 0.",
             "thickness_mm": "Wall thickness in mm: one value for every segment, or one per "
             "segment; positive.",
-            "material": "Concrete material name, e.g. \"H30\".",
+            "material": 'Concrete material name, e.g. "H30".',
             "horizontal": _HORIZONTAL + " It goes on every leg.",
             "label": LABEL + " It names the face.",
             "entity_id": OUTPUT_ID + " The outline face.",
@@ -337,9 +341,9 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
         "Add a v2 section face: concrete, steel or void, as a ring (stored CCW) or a circle.",
         "entity",
         {
-            "role": "\"concrete\", \"steel\" or \"void\". Where faces overlap, void > steel > "
+            "role": '"concrete", "steel" or "void". Where faces overlap, void > steel > '
             "concrete decides, never the drawing order (ADR 0039 decision 3).",
-            "material": "Material name for a concrete or steel face, e.g. \"H30\"; required "
+            "material": 'Material name for a concrete or steel face, e.g. "H30"; required '
             "for those roles. Null for a void, which has no material.",
             "point_ids": _RING,
             "center_id": _CENTER,
@@ -380,9 +384,9 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
         {
             "point_ids": VERTICES + " The resolved outline, at least 3 at z = 0, simple; "
             "stored CCW. apeCAD never resolves the designation itself.",
-            "material": "Steel material name, e.g. \"A992\".",
-            "catalog": "The catalog the host resolved the designation in, e.g. \"AISC 16\".",
-            "designation": "The shape's designation in that catalog, e.g. \"W14X90\".",
+            "material": 'Steel material name, e.g. "A992".',
+            "catalog": 'The catalog the host resolved the designation in, e.g. "AISC 16".',
+            "designation": 'The shape\'s designation in that catalog, e.g. "W14X90".',
             "anchor_mm": "Where the host placed the shape's origin, [x, y] in mm.",
             "rotation_deg": "The shape's turn about its anchor, degrees CCW. A rotate adds to "
             "it; a mirror of the face is refused.",
@@ -403,12 +407,11 @@ SECTION_ENTRIES: tuple[OpSpec, ...] = (
         "Add a spiral or a circular hoop around a centre on z = 0.",
         "entity",
         {
-            "kind": "\"spiral\" or \"hoop\".",
+            "kind": '"spiral" or "hoop".',
             "center_id": VERTEX + " The tie's centre, at z = 0.",
             "centerline_radius_mm": "Radius of the tie's centreline, mm; positive.",
             "designation": _DESIGNATION,
-            "pitch_mm": "A spiral's pitch, or a hoop's spacing along the member, mm; "
-            "positive.",
+            "pitch_mm": "A spiral's pitch, or a hoop's spacing along the member, mm; positive.",
             "label": LABEL,
             "entity_id": OUTPUT_ID,
         },

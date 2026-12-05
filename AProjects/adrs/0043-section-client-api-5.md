@@ -266,3 +266,17 @@ From apeSection's polish round. Additive: `create` without `lengthUnit` and API 
    typed after a number (`2 ft`).
 
 Tests: `tests/js/section-length-unit.test.mjs`.
+
+## Errata 6 — a bar's steel and a circular tie are editable (Proposed (prototype), 2026-12-04)
+
+From apeSection's polish round (Properties edits every part through `section_apply`). Additive:
+an op that was accepted before does exactly what it did; only ids that were refused are now
+taken.
+
+1. **`SetMaterial` names a bar's steel.** A bar id sets `bars[].material`, as a face id sets a
+   face's material. Before, a bar's steel could only be named when the bar was added.
+2. **`SetTransverse` sizes and spaces a circular tie.** A spiral's or circular hoop's
+   `designation` (its diameter follows, ADR 0024 P12) and its pitch, given as `spacing_mm`.
+   Hooks, and the crosstie hook detail, are refused on a circular tie by name.
+
+Tests: `tests/test_section_edit_steel.py`.
