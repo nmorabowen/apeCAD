@@ -238,7 +238,10 @@ without `selection: true` and an `osnap` drafting key nothing changes, and API 4
    captures the cursor from twice the aperture, ahead of a point on its edges, and a hoop's corner seat goes
    ahead of every other point in the aperture (so "a bar is already here" still holds at an
    occupied corner). A ring for another bar size is a cover snap only, never endpoints. Before, a click about 6 mm from a corner took the nearest point on the
-   edge and skewed the hoop.
+   edge and skewed the hoop. While a bar of another size than the guide's is placed, the guide's
+   own bar-centre ring offers no point at all (no endpoint, no cover point), and the seat ring's
+   corner ranks ahead of any endpoint: before, a click on the Ø16 guide's corner while Ø20 corner
+   bars were placed by points took that corner as "Endpoint" and the hoop sat 2 mm into the cover.
 3. **Rectangle and Circle end after one shape** with feature `modify`, as AutoCAD's RECTANG and
    CIRCLE do (`command` event `phase: "end"`, `ended: "finished"`). Without the feature the
    tool stays armed, as in API 4.

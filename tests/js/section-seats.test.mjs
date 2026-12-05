@@ -134,3 +134,23 @@ test("findSnap: a hoop's corner seat keeps its corner against a guide ring of an
   assert.equal(s.mode, "hoopcorner", JSON.stringify(s));
   assert.ok(!geo.ends.some((p) => near(p, [242, 142])), "the Ø16 ring's corners are not endpoints");
 });
+
+test("HP by points: a click on the Ø16 guide's own corner seats a Ø20 corner bar at the Ø20 corner, not the Ø16 endpoint", async () => {
+  const m = await mount(); // GUIDE is drawn for Ø16; the corners clicked are the Ø16 ring's own
+  m.ed.setParam("designation", "Ø20");
+  m.ed.command("hoop");
+  for (const c of rect(242, 142)) await m.click(c);
+  await m.click([-242, -142]);
+  const [ops] = m.ops();
+  const bars = ops.filter((o) => o.op === "AddBar");
+  assert.equal(bars.length, 4, JSON.stringify(ops));
+  assert.ok(bars.every((b, i) => near([b.x_mm, b.y_mm], rect(240, 140)[i])), JSON.stringify(bars));
+});
+
+test("findSnap: placing Ø20 on a Ø16 guide, the guide's own corner is no endpoint and the Ø20 seat wins", () => {
+  const geo = geometryOf({ cover_guides: [GUIDE] }, [], { barD: 20, tieD: 10 });
+  const s = findSnap(geo, [242, 142], 1, new Set(["endpoint", "cover", "nearest"]), null, 10, null, true);
+  assert.equal(s.mode, "cover", JSON.stringify(s));
+  assert.ok(near(s.point, [240, 140]), JSON.stringify(s));
+  assert.ok(!geo.ends.some((p) => near(p, [242, 142])));
+});

@@ -184,13 +184,15 @@ export function geometryOf(scene, xlines = [], seat = null) {
   for (const g of list(scene, "cover_guides")) {
     const ref = { kind: "cover", id: g.face_id ?? g.target_id ?? null };
     const own = ringOf(g.bar_centre_ring_mm), seats = seatRing(g, seat, own);
-    for (const r of [ringOf(g.cover_ring_mm), own]) {
+    // While a bar of another size is placed, the guide's own bar-centre ring is not a seat: its
+    // corners are neither endpoints nor cover points, so the seat at the placed size wins.
+    for (const r of seats !== own ? [ringOf(g.cover_ring_mm)] : [ringOf(g.cover_ring_mm), own]) {
       ring(r, ref);
-      if (r && (r !== own || seats === own)) geo.guides.push({ ring: r, ref });
+      if (r) geo.guides.push({ ring: r, ref, seat: r === own });
     }
     // A ring for another bar size is a cover snap only: its corners are not endpoints, so a hoop's
     // corner seat (and its "a bar is already here") keeps the corner it shares with them.
-    if (seats && seats !== own) geo.guides.push({ ring: seats, ref });
+    if (seats && seats !== own) geo.guides.push({ ring: seats, ref, seat: true });
   }
   for (const t of list(scene, "circular_ties")) circle(xy(t.center_mm), Number(t.centerline_radius_mm), { kind: "tie", id: idOf(t) });
   for (const b of list(scene, "bars")) {
@@ -296,7 +298,7 @@ export function findSnap(geo, cursor, scale, modes, from = null, aperture = 10, 
       const seats = hoopSeats(h, barR), refs = h.ref ? [h.ref] : [];
       // A seat pick: a hoop's corner seat goes ahead of any other point in the aperture (a guide's
       // corner for another bar size sits a millimetre or two off it).
-      seats.corners.forEach((c, i) => offer(c, "hoopcorner", undefined, h.corners[i]?.id != null ? [...refs, { kind: "bar", id: h.corners[i].id }] : refs, sticky ? -1 : RANK.hoopcorner));
+      seats.corners.forEach((c, i) => offer(c, "hoopcorner", undefined, h.corners[i]?.id != null ? [...refs, { kind: "bar", id: h.corners[i].id }] : refs, sticky ? -2 : RANK.hoopcorner));
       if (modes.has("hoopleg")) for (const l of seats.legs) offer(closestOnSeg(cursor, l).point, "hoopleg", undefined, refs);
     }
   }
@@ -313,7 +315,8 @@ export function findSnap(geo, cursor, scale, modes, from = null, aperture = 10, 
   if (modes.has("cover")) {
     for (const g of geo.guides ?? []) {
       g.ring.forEach((v, i) => {
-        offer(v, "cover", undefined, refsOf(g), undefined, sticky ? 2 * tol : tol);
+        // A seat pick: the seat ring's corner (at the placed bar's size) goes ahead of an endpoint.
+        offer(v, "cover", undefined, refsOf(g), sticky && g.seat ? -1 : undefined, sticky ? 2 * tol : tol);
         offer(closestOnSeg(cursor, { a: v, b: g.ring[(i + 1) % g.ring.length] }).point, "cover", undefined, refsOf(g), 1);
       });
     }
