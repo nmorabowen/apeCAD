@@ -5,6 +5,15 @@
 // defaults are `apeCAD/ops/section_ties.py`'s: a None field is the code default.
 
 export const MIN_EXTENSION_135_MM = 75;
+
+/** The hook fields of a new crosstie from the client's params: `crosstie_hooks` ("135-135" or
+ * "135-90") and, for "135-90", `crosstie_hook_90_end` ("A", the first bar picked, or "B"; other
+ * values leave the op's default, B). Additive: params without them give API 4's op. */
+export function newCrosstieHooks(params) {
+  const hooks = String(params.crosstie_hooks || "135-135");
+  const end = params.crosstie_hook_90_end;
+  return hooks === "135-90" && (end === "A" || end === "B") ? { hooks, hook_90_end: end } : { hooks };
+}
 export const SMALL_TIE_MAX_DB_MM = 16; // Table 25.3.2: 4 db up to Ø16, 6 db above
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);

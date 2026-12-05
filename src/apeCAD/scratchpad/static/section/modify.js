@@ -14,6 +14,7 @@
 //       begin(tool), end(ended), tool(), cursor()}
 
 import { lengthText } from "./input-parse.js";
+import { newCrosstieHooks } from "./crosstie-hooks.js";
 import {
   alsoWords, barAt, erasePlan, itemLabel, itemOf, kindWord, opIds, templatesBroken, tieBars,
 } from "./selection.js";
@@ -310,7 +311,7 @@ export function createModify(ctx) {
       op = { op: "AddHoop", bar_ids: ids, designation: ring, spacing_mm: spacing, hooks: String(params.hooks || "135") };
       done = `Hoop ${ring} placed on ${ids.length} bars`;
     } else if (name === "crosstie" && ids.length === 2) {
-      op = { op: "AddCrosstie", bar_a_id: ids[0], bar_b_id: ids[1], designation: ring, spacing_mm: spacing, hooks: String(params.crosstie_hooks || "135-135") };
+      op = { op: "AddCrosstie", bar_a_id: ids[0], bar_b_id: ids[1], designation: ring, spacing_mm: spacing, ...newCrosstieHooks(params) };
       done = `Crosstie ${ring} placed between 2 bars`;
     }
     if (!op) return null;

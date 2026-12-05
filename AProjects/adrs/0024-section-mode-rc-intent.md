@@ -148,3 +148,7 @@ the hooks at A and B (the bend round the far side of the bar, then the tail), wi
 `hook_90_end`, `bend_diameter_mm` and both extensions applied (`ops/section_ties.py::
 crosstie_hooks`). Before, a report figure drew a straight centre-to-centre line with a 6 db tick
 at each end, the 90° one always at B. The goldens with crossties were regenerated.
+The client's CT command (and CT with two bars selected) takes the end of a new "135-90"
+crosstie's 90° hook from its params: `crosstie_hooks` and `crosstie_hook_90_end` (`"A"`, the
+first bar picked, or `"B"`), sent as AddCrosstie's `hook_90_end`; without the param the op is
+as before (`crosstie-hooks.js::newCrosstieHooks`, `tests/js/section-crosstie-end.test.mjs`).

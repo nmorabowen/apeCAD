@@ -13,6 +13,7 @@
 
 import { barDiameterMm } from "./transport.js";
 import { barCentre } from "./selection.js";
+import { newCrosstieHooks } from "./crosstie-hooks.js";
 
 // The ops of a tie through `entries` (a bar id, or {pt} a seat): AddBar per seat, then the tie.
 export function seatOps(entries, designation) {
@@ -159,7 +160,7 @@ export function createGestures(ctx) {
         if (barIds.length >= 2) {
           const [a, b] = barIds;
           ctx.clearBars();
-          const tie = { op: "AddCrosstie", bar_a_id: a, bar_b_id: b, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), hooks: String(params.crosstie_hooks || "135-135") };
+          const tie = { op: "AddCrosstie", bar_a_id: a, bar_b_id: b, designation: String(params.hoop_designation || "Ø10"), spacing_mm: Number(params.spacing_mm || 100), ...newCrosstieHooks(params) };
           if (typeof a === "number" && typeof b === "number") await ctx.commit(tie);
           else await placeTie([a, b], (refs) => ({ ...tie, bar_a_id: refs[0], bar_b_id: refs[1] }), "Crosstie");
         }
