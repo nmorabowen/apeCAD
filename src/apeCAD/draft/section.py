@@ -408,7 +408,9 @@ def set_bar_size(state: DraftState, op: SetBarSize) -> SetBarSize:
     diameter = diameter_of(op.designation)
     for entity_id in op.entity_ids:
         bar = state.require_bar(entity_id)
-        state.entities[entity_id] = replace(bar, designation=op.designation, diameter_mm=diameter)
+        state.entities[entity_id] = replace(
+            bar, designation=op.designation, diameter_mm=diameter
+        )
     return op
 
 

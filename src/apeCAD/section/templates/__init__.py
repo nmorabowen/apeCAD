@@ -46,66 +46,48 @@ Expansion = Callable[[Mapping[str, object]], Plan]
 
 TEMPLATES: Mapping[str, Mapping[int, Expansion]] = MappingProxyType(
     {
-        rect_column.TEMPLATE: MappingProxyType(
-            {
-                1: rect_column.expand_v1,
-                2: holes.version_2(
-                    rect_column.TEMPLATE, rect_column.FIELDS, rect_column.expand_v1, centred=True
-                ),
-            }
-        ),
-        polygon_column.TEMPLATE: MappingProxyType(
-            {
-                1: polygon_column.expand_v1,
-                2: holes.version_2(
-                    polygon_column.TEMPLATE,
-                    polygon_column.FIELDS,
-                    polygon_column.expand_v1,
-                    centred=False,
-                ),
-            }
-        ),
-        rect_hollow.TEMPLATE: MappingProxyType(
-            {
-                1: rect_hollow.expand_v1,
-                2: holes.version_2(
-                    rect_hollow.TEMPLATE, rect_hollow.FIELDS, rect_hollow.expand_v1, centred=True
-                ),
-            }
-        ),
-        t_beam.TEMPLATE: MappingProxyType(
-            {
-                1: t_beam.expand_v1,
-                2: holes.version_2(t_beam.TEMPLATE, t_beam.FIELDS, t_beam.expand_v1, centred=True),
-            }
-        ),
-        circular_column.TEMPLATE: MappingProxyType(
-            {
-                1: circular_column.expand_v1,
-                2: holes.version_2(
-                    circular_column.TEMPLATE,
-                    circular_column.FIELDS,
-                    circular_column.expand_v1,
-                    centred=True,
-                ),
-            }
-        ),
-        cft_round.TEMPLATE: MappingProxyType(
-            {
-                1: cft_round.expand_v1,
-                2: holes.version_2(
-                    cft_round.TEMPLATE, cft_round.FIELDS, cft_round.expand_v1, centred=True
-                ),
-            }
-        ),
-        cft_rect.TEMPLATE: MappingProxyType(
-            {
-                1: cft_rect.expand_v1,
-                2: holes.version_2(
-                    cft_rect.TEMPLATE, cft_rect.FIELDS, cft_rect.expand_v1, centred=True
-                ),
-            }
-        ),
+        rect_column.TEMPLATE: MappingProxyType({
+            1: rect_column.expand_v1,
+            2: holes.version_2(
+                rect_column.TEMPLATE, rect_column.FIELDS, rect_column.expand_v1, centred=True
+            ),
+        }),
+        polygon_column.TEMPLATE: MappingProxyType({
+            1: polygon_column.expand_v1,
+            2: holes.version_2(
+                polygon_column.TEMPLATE, polygon_column.FIELDS, polygon_column.expand_v1,
+                centred=False,
+            ),
+        }),
+        rect_hollow.TEMPLATE: MappingProxyType({
+            1: rect_hollow.expand_v1,
+            2: holes.version_2(
+                rect_hollow.TEMPLATE, rect_hollow.FIELDS, rect_hollow.expand_v1, centred=True
+            ),
+        }),
+        t_beam.TEMPLATE: MappingProxyType({
+            1: t_beam.expand_v1,
+            2: holes.version_2(t_beam.TEMPLATE, t_beam.FIELDS, t_beam.expand_v1, centred=True),
+        }),
+        circular_column.TEMPLATE: MappingProxyType({
+            1: circular_column.expand_v1,
+            2: holes.version_2(
+                circular_column.TEMPLATE, circular_column.FIELDS, circular_column.expand_v1,
+                centred=True,
+            ),
+        }),
+        cft_round.TEMPLATE: MappingProxyType({
+            1: cft_round.expand_v1,
+            2: holes.version_2(
+                cft_round.TEMPLATE, cft_round.FIELDS, cft_round.expand_v1, centred=True
+            ),
+        }),
+        cft_rect.TEMPLATE: MappingProxyType({
+            1: cft_rect.expand_v1,
+            2: holes.version_2(
+                cft_rect.TEMPLATE, cft_rect.FIELDS, cft_rect.expand_v1, centred=True
+            ),
+        }),
         regular_polygon_column.TEMPLATE: MappingProxyType({1: regular_polygon_column.expand_v1}),
     }
 )
