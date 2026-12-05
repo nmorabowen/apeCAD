@@ -377,6 +377,22 @@ part), `DELETE_DEPENDENTS` (an Erase that takes more than was picked; refused wi
 Hoops and crossties drawn by points place their bars with `{"$created": k}` in the same
 `apply`. Without `selection: true` the client is API 4's.
 
+### Features `pickfilter`, `query` (ADR 0043 Errata 7, Proposed (prototype))
+
+```js
+ed.setPickFilter(["bar"]);          // {classes, all}; null is All; classes, never layers
+ed.getPickFilter();                 // {classes: ["bar"], all: false}
+ed.selectBy({ similar: true, match: ["size", "role"], mode: "add" }); // payload + found
+ed.selectBy({ invert: true }); ed.selectBy({ previous: true }); ed.selectBy({ related: "held" });
+ed.selectBy({ where: { kinds: ["bar"], all: [{ prop: "material", op: "=", value: null }] }, mode: "remove" });
+ed.query({ all: [{ prop: "role", op: "=", value: "corner" }] }); // {ids, count, by_kind}, read-only
+ed.queryFields("bar");              // [{prop, type, values: [{value, count}]}]
+ed.pickAt(evt.clientX, evt.clientY, { kinds: ["bar"], show: true }); // a drop target; pickAt(null) clears
+```
+
+The filter is view state (no event, no request, no snap change); with one set, the `selection`
+payload carries `filtered`. No form emits. Show property values to people in words, not as keys.
+
 ## Security, CSP, and isolation rules
 
 1. **Zero external URLs:** No file in `static/section/` may contain `https://` or load external scripts, stylesheets, or fonts.

@@ -280,3 +280,60 @@ taken.
    Hooks, and the crosstie hook detail, are refused on a circular tie by name.
 
 Tests: `tests/test_section_edit_steel.py`.
+
+## Errata 7 — features `pickfilter` and `query` (Proposed (prototype), 2026-12-05)
+
+From apeSection's selection design (`docs/proto/select/TARGET.md` §2.1, wave S1): a structural
+engineer filters what a click may take, selects by property and selects similar objects, and
+the host must not walk the scene to do it (apeSection ADR-0001, TARGET D3). Additive: with the
+filter at All and no new form called, every API 5 answer and event is what it was (the only
+test changed is the frozen `API_FEATURES` list). Both features are on with `selection: true`.
+
+1. **`API_FEATURES` gains `pickfilter` and `query`**, in that order. `API_VERSION` stays 5.
+2. **The pick filter** (`select-filter.js`, pure). A host names classes, never layers:
+   `bar` (bar), `hoop` (hoop), `crosstie` (crosstie), `circular` (circular-tie), `face`
+   (concrete, steel), `opening` (void), `leg`, `cover`, `xline`, `dimension`.
+   `setPickFilter(classes | null) -> {classes, all}` (every class is All, stored as null; an
+   unknown class is refused by name; `[]` takes nothing) and `getPickFilter()`. It is view state:
+   it changes no selection and no document, sends nothing, emits nothing and moves no snap.
+   Honoured by a click, the hover and its `pick` chip, Shift+Space, a double-click (with a filter
+   it takes the template's or section's parts that pass, one by one, never the template or
+   `whole`), a window, a crossing, a modify command's picks, Ctrl+A and `selectBy` `{all}`,
+   `{similar}`, `{invert}`. Not by `setSelection`, `{kind}`, `{where}`, `{related}`,
+   `{previous}`, grips or the object snap. With a filter set, the `selection` payload carries
+   `filtered`, how many objects the filter left out of that pick, and a person's pick that the
+   filter emptied is emitted even when the selection did not change (so a host can say "Nothing
+   picked: the pick filter is Bars only"). At All the payload has no `filtered` key.
+3. **`selectBy` forms** (`select-query.js`, pure). Every form takes `mode` `replace` (default),
+   `add` (union) or `remove` (difference) and answers the payload plus `found`, how many objects
+   the form found; none emits.
+   - `{similar: true, match?}`: the kind always matches; `match` lists `size`, `material`,
+     `layer`, `template`, `spacing`, `hooks`, `role` (a property a kind lacks is skipped).
+     Without `match`, the answer as before (bars by size, templates by kind, other kinds whole).
+   - `{invert: true}`: everything the filter lets through but the selection (a selected template
+     stands for its parts).
+   - `{previous: true}`: the set the last change replaced or cleared (one level).
+   - `{related: "held" | "holding" | "template"}`: the bars the selected hoops, crossties and
+     circular ties hold; the ties that hold the selected bars; every drawn part of the selected
+     objects' templates.
+   - `{where: {kinds?, all: [{prop, op, value}]}}`, ops `= != < <= > >= in between`, lengths in
+     mm, every row must hold. Properties: bar `size`, `material` (null = the section's default
+     bar steel), `role` (`corner`: in a hoop's `bar_ids`; `intermediate`: inside a hoop or a
+     circular tie, not a corner; `web`: in neither, inside a wall leg; `free`), `tied` (a hoop
+     corner, a crosstie end, or inside a circular tie), `template`, `x_mm`, `y_mm`, `inside` (a
+     face id); hoop and crosstie `size`, `spacing_mm`, `hooks`, `template`; circular `size`,
+     `spacing_mm` (its pitch), `template`; face `role` (`outline` or `opening`), `material`,
+     `template`; leg and cover `template`; template `template`; all drawn kinds `layer`. A
+     property a kind lacks excludes that kind. Without `kinds`, every drawn kind but templates.
+4. **`query(where) -> {ids, count, by_kind}`**: read-only, the same objects as
+   `selectBy({where})`. **`queryFields(kind) -> [{prop, type, values: [{value, count}]}]`**,
+   type `text`, `bool`, `length` (mm) or `face` (a face id): a Quick select dialog's choices.
+5. **`pickAt(clientX, clientY, {kinds?, show?}) -> {id, kind} | null`**: the object a drop at a
+   client point lands on, by the filter or, when given, by `kinds` instead; `show: true` paints
+   it as the hover; `pickAt(null)` clears that hover. No event, no request.
+
+Not done here: the `contextmenu` payload's `hit` is still the unfiltered `hitTestSection` (the
+click it selects first honours the filter); colour by material (`tint`, wave S3).
+Tests: `tests/js/section-pickfilter.test.mjs`, `tests/js/section-query.test.mjs`, on
+`tests/fixtures/section_select/scene.json`, which `tests/test_select_scene_fixture.py` keeps equal
+to what apeCAD's `scene_payload` says (`python tests/_select_scene.py` writes it).
