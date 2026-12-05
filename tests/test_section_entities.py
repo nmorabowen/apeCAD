@@ -142,9 +142,12 @@ def test_bad_section_ops_are_refused() -> None:
         doc.add_hoop([a, b, face_id], "Ø10", 100.0)
     with pytest.raises(DocumentError, match="not a bar"):
         doc.set_bar_size([face_id], "Ø20")
+    # A bar's steel is named by SetMaterial since ADR 0043 Errata 6 (changed on purpose); a
+    # point is still no face.
+    point = doc.entity(a).point_id  # type: ignore[union-attr]
     with pytest.raises(DocumentError, match="not a concrete face"):
-        doc.set_material([a], "H30")
-    with pytest.raises(DocumentError, match="not a hoop or a crosstie"):
+        doc.set_material([point], "H30")
+    with pytest.raises(DocumentError, match="not a hoop, a crosstie or a circular tie"):
         doc.set_transverse([a], spacing_mm=100.0)
     with pytest.raises(DocumentError, match="not simple"):
         doc.add_concrete_face(

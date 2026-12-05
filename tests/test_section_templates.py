@@ -746,9 +746,12 @@ def test_bad_params_are_refused_by_name(
 
 
 def test_unknown_template_and_version_are_refused_by_name() -> None:
-    assert set(TEMPLATES) == set(ORACLES)
+    # regular_polygon_column (Errata 25) is held to its oracles in its own test file; it was
+    # released at version 1, holes included.
+    assert set(TEMPLATES) == set(ORACLES) | {"regular_polygon_column"}
     # Version 2 (holes, ADR 0040 Errata 15) of all seven: C9-2b's three and C9-2c's four.
-    assert {name: latest_version(name) for name in TEMPLATES} == dict.fromkeys(ORACLES, 2)
+    assert {name: latest_version(name) for name in ORACLES} == dict.fromkeys(ORACLES, 2)
+    assert latest_version("regular_polygon_column") == 1
     with pytest.raises(TemplateParamError, match="^box_column: template: unknown template"):
         expand("box_column", {})
     for version in (0, 3):
