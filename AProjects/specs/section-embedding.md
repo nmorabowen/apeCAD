@@ -393,6 +393,17 @@ ed.pickAt(evt.clientX, evt.clientY, { kinds: ["bar"], show: true }); // a drop t
 The filter is view state (no event, no request, no snap change); with one set, the `selection`
 payload carries `filtered`. No form emits. Show property values to people in words, not as keys.
 
+### Feature `tint` (ADR 0043 Errata 8, Proposed (prototype))
+
+```js
+ed.setTint({ groups: [{ names: ["C28", "H30"], swatch: 0 }, { names: ["A706"], unnamed: true, swatch: 1 }] });
+// {counts: [3, 12], unmatched: 0}; null clears; getTint() echoes {groups, counts, unmatched}
+ed.getTheme()["--apecad-tint1"];    // the swatch's colour, for the host's legend
+```
+
+apeCAD tints by material name only; the host groups names by what they are bound to and draws
+the legend. View state: no event, no request. A shown overlay suspends the tint.
+
 ## Security, CSP, and isolation rules
 
 1. **Zero external URLs:** No file in `static/section/` may contain `https://` or load external scripts, stylesheets, or fonts.

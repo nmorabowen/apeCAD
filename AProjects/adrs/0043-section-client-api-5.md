@@ -337,3 +337,42 @@ click it selects first honours the filter); colour by material (`tint`, wave S3)
 Tests: `tests/js/section-pickfilter.test.mjs`, `tests/js/section-query.test.mjs`, on
 `tests/fixtures/section_select/scene.json`, which `tests/test_select_scene_fixture.py` keeps equal
 to what apeCAD's `scene_payload` says (`python tests/_select_scene.py` writes it).
+
+## Errata 8 — feature `tint` and the material ops (Proposed (prototype), 2026-12-05)
+
+For apeSection's one-step material assignment (its `docs/proto/select/TARGET.md` §2.1, §2.2,
+wave S3). Additive: `API_VERSION` stays 5, API 4 consumers and transport v1 are unchanged, and
+with no tint set the pixels are API 5's.
+
+1. **`API_FEATURES` appends `tint`**, on with `create`'s `selection: true`. `setTint({groups:
+   [{names, unnamed?, swatch}]} | null) -> {counts, unmatched}` and `getTint() -> {groups,
+   counts, unmatched} | null` (`tint-feature.js`, painted by `tint-paint.js`). apeCAD knows
+   names only, never materials: the host groups the drawn material names (by what each is bound
+   to) and gives each group a swatch 0 to 7. A concrete or steel face and a bar take their
+   group's swatch; `unnamed: true` takes the bars that name no steel (the section's default);
+   ties, guides, voids and annotations are never tinted. `counts[i]` is how many drawn objects
+   group i takes, `unmatched` how many faces and bars none takes. A name in two groups, two
+   `unnamed` groups, a swatch outside 0..7 or any other key is refused by name. The tint is view
+   state: no request, no event, no revision, the selection and snap candidates unchanged. A
+   shown results overlay suspends it (the tint comes back when the overlay goes).
+2. **Eight canvas roles `tint0..7`** (`--apecad-tint0..7`), on paper and dark (`canvas2d.js`,
+   `section.css`). Each passes ADR 0038's 2.2:1 stroke contrast on its canvas; every two are
+   0.055 OKLab apart for normal vision, and each and the next (the order a host hands them out)
+   for protan and deutan vision. All eight are not CVD-distinct pairwise: a legend names each
+   group, so colour is never the only cue.
+3. **`ClearBarMaterial{entity_ids}`** (`ops/material_ops.py`, `draft/materials.py`): bars back
+   to the default bar steel (`material` null), so a reset bar's draft equals a never-named
+   twin's. Anything but a bar is refused, nothing changed. A template's bar is refused by the
+   template lock as any other edit of a child. `SetMaterial` keeps its schema.
+4. **`SetTemplateMaterial{template_id, param, material}`**, `param` one of `material`,
+   `bar_material`, `steel_material`: the template's params with that one set (null removes it;
+   a required one is then refused by the template's own expansion, as is a param the template
+   does not take), expanded again, and the new names written into its face and bar children in
+   place. The template, its children and every id survive, so a law aimed at its core or cover
+   keeps its target; the drawing equals a template added with that param from the start. The
+   handler keeps the lock's rule itself (only the template's own children change, and only their
+   material), so `dispatch.apply_op` does not run the op-agnostic lock check on this op.
+
+Tests: `tests/js/section-tint.test.mjs`, `tests/test_section_material_ops.py`; the hostile-op
+fuzz of `tests/test_section_template_lock.py` compares a template's children with their material
+names left out after `SetTemplateMaterial`, on purpose.
