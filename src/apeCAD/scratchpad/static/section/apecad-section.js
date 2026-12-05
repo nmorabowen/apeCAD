@@ -572,9 +572,7 @@ export function create(container, opts = {}) {
     getTheme: () => themeTokens(theme.palette, theme.overlay),
     // Features "selection", "grips", "modify" (ADR 0043 Errata 2), with `selection: true`.
     ...(feature ? {
-      getSelection: () => feature.api.getSelection(),
-      setSelection(arg) { const out = feature.api.setSelection(arg); redraw(); return out; },
-      selectBy(by) { const out = feature.api.selectBy(by); redraw(); return out; },
+      ...feature.hostApi(redraw, (clientX, clientY) => canvasCoords({ clientX, clientY })), // + Errata 7: pickfilter, query
       cycle,
       removeVertex: (grip) => feature.removeVertex(grip).then((res) => { redraw(); return res; }),
     } : {}),

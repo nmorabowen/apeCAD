@@ -15,7 +15,7 @@ import { ANNOTATE_TOOLS, createAnnotate, isAnnotate } from "./annotate-session.j
 import { createModify, isModify, MODIFY_NAMES, MODIFY_TOOLS } from "./modify.js";
 import { paintSelection } from "./select-paint.js";
 import { createSelectSession } from "./select-session.js";
-import { selectAll } from "./selection.js";
+import { queryAnswer, queryFields } from "./select-query.js";
 
 export { ANNOTATE_TOOLS, isAnnotate, isModify, MODIFY_NAMES, MODIFY_TOOLS };
 
@@ -79,18 +79,32 @@ export function createSelectFeature(ctx) {
     pick: () => sel.pick(),
     cycle: () => sel.cycle(),
     clear: () => sel.clear(),
-    selectAll: () => sel.set(selectAll(ctx.scene())), // Ctrl+A: a person's, so it emits
+    selectAll: () => sel.all(), // Ctrl+A: a person's, so it emits; the pick filter applies
     erase: () => modify.erase(),
     nounVerb: (name) => modify.nounVerb(name, ctx.params),
     hot: () => modify.hot(),
     paint(c2d, { palette, sp, cursor }) {
       paintSelection(c2d, ctx.view, { scene: ctx.scene(), sel, hot: modify.hot(), preview: modify.preview(cursor), pick: sel.pick(), sp, palette });
     },
-    // The API 5 methods a host calls.
-    api: {
-      getSelection: () => sel.payload("host"),
-      setSelection: (arg) => sel.setFromHost(arg),
-      selectBy: (by) => sel.selectBy(by),
+    // The API 5 methods a host calls; `redraw` after a change, `toCanvas(clientX, clientY)`.
+    // Features "pickfilter" and "query" (Errata 7): the filter is view state; a query reads.
+    hostApi(redraw, toCanvas) {
+      const after = (out) => { redraw(); return out; };
+      return {
+        getSelection: () => sel.payload("host"),
+        setSelection: (arg) => after(sel.setFromHost(arg)),
+        selectBy: (by) => after(sel.selectBy(by)),
+        getPickFilter: () => sel.getFilter(),
+        setPickFilter: (classes) => after(sel.setFilter(classes)),
+        query: (where) => queryAnswer(ctx.scene(), where),
+        queryFields: (kind) => queryFields(ctx.scene(), kind),
+        pickAt(clientX, clientY, opts = {}) {
+          if (clientX === null || clientX === undefined) return after(sel.pickAt(null));
+          if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) throw new Error("APECADSection.pickAt: expected clientX and clientY numbers, or null to clear");
+          const out = sel.pickAt(toCanvas(clientX, clientY), opts ?? {});
+          return opts?.show === true ? after(out) : out;
+        },
+      };
     },
   };
 }

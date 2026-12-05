@@ -7,13 +7,18 @@
 // the whole template, on the concrete the whole section. A press on a grip of the selection
 // hands the grip to `ctx.grip` (a stretch). No DOM, no module-scope state.
 //
-// ctx: {scene(), view, unit, selectedIds, emit(payload), idle(), picking(), grip(grip, sp)}
+// The pick filter (feature "pickfilter", Errata 7) narrows what the mouse, Ctrl+A and the
+// `all`, `similar` and `invert` forms may take; the `selectBy` forms (`select-query.js`) take a
+// mode (replace, add, remove) and answer `found`. ctx: {scene(), view, unit, selectedIds,
+// emit(payload), idle(), picking(), grip(grip, sp)}
 
 import {
   boxMode, boxOf, boxSelect, gripAt, gripsOf, hitCandidates, itemLabel, itemOf, normalise, refOf,
-  sameRef, SELECT_KINDS, selectAll, selectKind, selectSimilar, shapesOf, templateOwning, templateParts,
+  sameRef, SELECT_KINDS, selectAll, selectKind, shapeInBox, shapesOf, templateOwning, templateParts,
   templateRefOf, toggle, wholeSectionRefs,
 } from "./selection.js";
+import { checkPickFilter, filterState, layersOf, refPasses, shapePasses } from "./select-filter.js";
+import { checkMatch, checkMode, checkWhere, combine, invertRefs, relatedRefs, similarRefs, whereRefs } from "./select-query.js";
 
 export const DRAG_PX = 4; // a press that moves further is a box (or a grip's drag)
 
@@ -22,8 +27,15 @@ const idOf = (item) => Number(item?.entity_id ?? item?.id);
 
 export function createSelectSession(ctx) {
   let refs = [], whole = false, hover = null, press = null;
+  let classes = null, layers = null, filtered = 0, previous = []; // the pick filter; what it left out; Select previous
 
   const scene = () => ctx.scene();
+  // The shapes the filter lets a person pick; `filtered` counts what it left out of `of`.
+  function pickable(of = shapesOf(scene())) {
+    const out = of.filter((s) => shapePasses(layers, s));
+    filtered = of.length - out.length;
+    return out;
+  }
 
   // The renderer's highlight: a template stands for its drawn children.
   function syncIds() {
@@ -41,17 +53,20 @@ export function createSelectSession(ctx) {
       const owner = r.kind === "template" ? null : templateOwning(s, r.id);
       return { id: r.id, kind: r.kind, label: itemLabel(s, r, ctx.unit), template_id: owner ? idOf(owner) : null };
     });
-    return { ids: refs.map((r) => r.id), items, whole, cause };
+    const out = { ids: refs.map((r) => r.id), items, whole, cause };
+    return classes === null ? out : { ...out, filtered }; // `filtered`: only with a filter set
   }
 
   // Set the selection; `emit` false for a host's own call (it never echoes back).
   function set(next, cause = "user", emit = true, asWhole = false) {
     const out = normalise(scene(), next);
     const changed = keyOf(out) !== keyOf(refs) || whole !== asWhole;
+    if (changed && refs.length > 0) previous = refs;
     refs = out;
     whole = asWhole && out.length > 0;
     syncIds();
-    if (changed && emit) ctx.emit(payload(cause));
+    // A person's pick that the filter emptied is said even when nothing changed.
+    if ((changed || (classes !== null && filtered > 0 && cause === "user")) && emit) ctx.emit(payload(cause));
     return payload(cause);
   }
 
@@ -72,13 +87,51 @@ export function createSelectSession(ctx) {
     return missing.length ? { ...out, missing } : out;
   }
 
-  // `selectBy({all: true} | {kind} | {similar: true})`: the filters; the payload, no event.
+  // `selectBy(form)`: `{all}`, `{kind}`, `{similar, match?}`, `{invert}`, `{previous}`,
+  // `{related}` or `{where}`, each with `mode` replace (default), add or remove. The payload
+  // plus `found` (how many the form found); never an event. `all`, `similar` and `invert`
+  // honour the pick filter; the forms that name kinds or relations do not.
   function selectBy(by) {
-    const s = scene();
-    if (by?.all === true) return set(selectAll(s), "host", false);
-    if (by?.similar === true) return set(selectSimilar(s, refs), "host", false);
-    if (typeof by?.kind === "string" && SELECT_KINDS.includes(by.kind)) return set(selectKind(s, by.kind), "host", false);
-    throw new Error(`APECADSection.selectBy: expected {all: true}, {similar: true} or {kind} with kind one of ${SELECT_KINDS.join(", ")}`);
+    const s = scene(), mode = checkMode(by?.mode);
+    filtered = 0;
+    let found;
+    if (by?.all === true) found = passingAll(s);
+    else if (by?.similar === true) found = similarRefs(s, refs, checkMatch(by.match), layers);
+    else if (by?.invert === true) found = invertRefs(s, refs, pickable().map((x) => x.ref));
+    else if (by?.previous === true) found = previous.filter((r) => itemOf(s, r) !== null);
+    else if (by?.related !== undefined) found = relatedRefs(s, refs, by.related);
+    else if (by?.where !== undefined) found = whereRefs(s, checkWhere(by.where));
+    else if (typeof by?.kind === "string" && SELECT_KINDS.includes(by.kind)) found = selectKind(s, by.kind);
+    else throw new Error(`APECADSection.selectBy: expected {all: true}, {similar: true}, {invert: true}, {previous: true}, {related}, {where} or {kind} with kind one of ${SELECT_KINDS.join(", ")}`);
+    found = normalise(s, found);
+    return { ...set(combine(s, refs, found, mode), "host", false), found: found.length };
+  }
+
+  // Ctrl+A: everything the filter lets through, one by one (a person's, so it emits).
+  function passingAll(s) {
+    const every = selectAll(s), out = every.filter((r) => refPasses(s, layers, r));
+    filtered = every.length - out.length;
+    return out;
+  }
+  const all = () => { filtered = 0; return set(passingAll(scene())); };
+
+  // `setPickFilter(classes | null)` / `getPickFilter()`: view state, no event.
+  function setFilter(value) {
+    classes = checkPickFilter(value);
+    layers = layersOf(classes);
+    hover = null;
+    return filterState(classes);
+  }
+
+  // `pickAt(sp, {kinds?, show?})`: the object a drop at `sp` lands on (the filter, or `kinds`
+  // instead of it); `show` paints it as the hover; null (or `sp` null) clears that hover.
+  function pickAt(sp, opts = {}) {
+    if (sp === null) { hover = null; return null; }
+    const kinds = Array.isArray(opts.kinds) ? opts.kinds : null;
+    const shapes = shapesOf(scene()).filter((x) => (kinds ? kinds.includes(x.ref.kind) : shapePasses(layers, x)));
+    const hits = hitCandidates(shapes, sp, ctx.view);
+    if (opts.show === true) hover = hits.length ? { at: sp, shapes: hits.slice(0, 1), index: 0, key: keyOf([hits[0].ref]) } : null;
+    return hits.length ? { id: hits[0].ref.id, kind: hits[0].ref.kind } : null;
   }
 
   // After the scene changed: the selection keeps what is still there; a template that went
@@ -97,7 +150,7 @@ export function createSelectSession(ctx) {
 
   // What the cursor rests on; the cycling index survives while the candidates stay the same.
   function hoverAt(sp) {
-    const shapes = ctx.idle() || ctx.picking() ? hitCandidates(shapesOf(scene()), sp, ctx.view) : [];
+    const shapes = ctx.idle() || ctx.picking() ? hitCandidates(pickable(), sp, ctx.view) : [];
     const key = keyOf(shapes.map((s) => s.ref));
     if (hover && hover.key === key) { hover.at = sp; return hover; }
     hover = shapes.length ? { at: sp, shapes, index: 0, key } : null;
@@ -106,7 +159,7 @@ export function createSelectSession(ctx) {
 
   // What a click at `sp` takes: the cycled candidate where the cursor rests, else the first.
   function taken(sp) {
-    const all = hitCandidates(shapesOf(scene()), sp, ctx.view);
+    const all = hitCandidates(pickable(hitCandidates(shapesOf(scene()), sp, ctx.view)), sp, ctx.view);
     if (hover && hover.shapes.length > 1 && Math.hypot(hover.at[0] - sp[0], hover.at[1] - sp[1]) <= 3 && keyOf(all.map((s) => s.ref)) === hover.key) return all[hover.index] ?? null;
     return all[0] ?? null;
   }
@@ -138,16 +191,18 @@ export function createSelectSession(ctx) {
     const s = scene();
     if (p.box || Math.hypot(sp[0] - p.start[0], sp[1] - p.start[1]) > DRAG_PX) {
       const box = boxOf(ctx.view.screenToWorld(p.start), ctx.view.screenToWorld(sp));
-      const took = boxSelect(s, shapesOf(s), box, boxMode(p.start[0], sp[0]));
+      const mode = boxMode(p.start[0], sp[0]), took = boxSelect(s, pickable(shapesOf(s).filter((x) => shapeInBox(x, box, mode))), box, mode);
       set(p.shift ? [...refs, ...took] : took);
       return true;
     }
     const hit = taken(p.start);
-    if (!hit) { if (!p.shift) set([]); return true; }
+    if (!hit) { if (p.shift) set(refs, "user", true, whole); else set([]); return true; }
     if (p.detail >= 2 && !p.shift && ctx.idle()) {
-      if (hit.ref.kind === "face" && hit.layer === "concrete") { set(wholeSectionRefs(s), "user", true, true); return true; }
+      // With a filter, the template's (or the section's) parts that pass it, one by one.
+      const passing = (rs) => rs.filter((r) => refPasses(s, layers, r));
+      if (hit.ref.kind === "face" && hit.layer === "concrete") { if (classes === null) set(wholeSectionRefs(s), "user", true, true); else set(passing(selectAll(s))); return true; }
       const t = templateRefOf(s, hit.ref);
-      if (t) { set([t]); return true; }
+      if (t) { set(classes === null ? [t] : passing(templateParts(s, t.id))); return true; }
     }
     set(p.shift ? toggle(refs, hit.ref) : [hit.ref]);
     return true;
@@ -178,7 +233,8 @@ export function createSelectSession(ctx) {
   }
 
   return {
-    refs: () => refs, whole: () => whole, payload, set, setFromHost, selectBy, sceneChanged,
+    refs: () => refs, whole: () => whole, payload, set, setFromHost, selectBy, sceneChanged, all, setFilter, pickAt,
+    getFilter: () => filterState(classes),
     down, move, up, cycle, pick, contextAt, grips,
     hover: () => (hover && !press ? hover : null), press: () => press,
     clear: () => set([]),
