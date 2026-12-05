@@ -7,11 +7,12 @@ const UNIT_FACTORS = {
   cm: 10,
   m: 1000,
   in: 25.4,
+  ft: 304.8,
 };
 
 // The length units a person may read and type (API 5 `lengthUnit`), mm per unit.
 export const LENGTH_UNITS = Object.freeze({ ...UNIT_FACTORS });
-const DECIMALS = Object.freeze({ mm: 1, cm: 2, m: 4, in: 3 });
+const DECIMALS = Object.freeze({ mm: 1, cm: 2, m: 4, in: 3, ft: 4 });
 
 // A length in mm as a person reads it in `unit`: rounded for that unit, no trailing zeros.
 export function lengthText(mm, unit = "mm") {
@@ -23,7 +24,7 @@ export function lengthText(mm, unit = "mm") {
 // A length with an optional unit; a bare number is in `unit` (API 5 `lengthUnit`, default mm).
 export function parseLengthMm(raw, unit = "mm") {
   const s = String(raw ?? "").trim();
-  const m = s.match(/^([+-]?(?:\d+\.?\d*|\.\d+))\s*(mm|cm|m|in)?$/i);
+  const m = s.match(/^([+-]?(?:\d+\.?\d*|\.\d+))\s*(mm|cm|m|in|ft)?$/i);
   if (!m) return NaN;
   const val = Number(m[1]);
   const given = (m[2] || unit).toLowerCase();

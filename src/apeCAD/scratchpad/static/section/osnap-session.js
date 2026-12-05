@@ -202,7 +202,7 @@ export function createOsnap(ctx) {
     const named = overrideBy(text);
     if (named) return named;
     const base = asked ? asked.from : from, g = last?.guides ?? [];
-    const length = /^[+-]?(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in)?$/i.test(text) ? parseLengthMm(text, ctx.unit) : NaN;
+    const length = /^[+-]?(\d+\.?\d*|\.\d+)\s*(mm|cm|m|in|ft)?$/i.test(text) ? parseLengthMm(text, ctx.unit) : NaN;
     if (Number.isFinite(length) && g.length === 1 && (!base || dist(g[0].from, base) > 1e-9)) {
       const a = (g[0].angle * Math.PI) / 180, point = [g[0].from[0] + Math.cos(a) * length, g[0].from[1] + Math.sin(a) * length];
       return asked ? (answer(taken(null, point, true)), { done: true }) : { point };

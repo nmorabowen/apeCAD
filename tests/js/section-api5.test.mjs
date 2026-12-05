@@ -82,7 +82,7 @@ test("every chrome part off: the root is bare, with no toolbar, sidebar or botto
   assert.ok(d.root.children.some((c) => c.className === "apecad-section-bottom"));
   assert.throws(() => mount({ keys: "both" }), /keys "both" is not supported/);
   assert.throws(() => mount({ chrome: { menu: false } }), /unknown chrome option "menu"/);
-  assert.throws(() => mount({ lengthUnit: "ft" }), /lengthUnit "ft" is not supported/);
+  assert.throws(() => mount({ lengthUnit: "yd" }), /lengthUnit "yd" is not supported/); // ft is a unit since setLengthUnit
 });
 
 test("on() refuses an unknown event by name; its off() stops the listener", () => {

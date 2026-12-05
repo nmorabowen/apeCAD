@@ -5,7 +5,7 @@
 
 import { createLayers } from "./annotate-layer.js";
 import { createViewport, hitTestSection, OVERLAY_TOKENS_DARK, PALETTE_DARK, renderSectionCanvas } from "./canvas2d.js";
-import { chromeOptions, createShell, el, fillPanels, getDoc, mountShell } from "./dom-kit.js";
+import { chromeOptions, commandPlaceholder, createShell, el, fillPanels, getDoc, mountShell } from "./dom-kit.js";
 import {
   checkDraftingParam, commandKey, createDraftingBar, cursorPoint, DRAFTING_DEFAULTS, ghostFor, isMultiPoint,
   minPoints, readCommand, routeKey, takesOrtho, toolHint, toolName, toolPrompt,
@@ -41,7 +41,8 @@ export function create(container, opts = {}) {
     throw new Error("APECADSection.create: version 2 needs a transport; mockTransport is v1 only");
   }
   const chrome = chromeOptions(opts.chrome);
-  const keys = keysOption(opts.keys), unit = lengthUnitOption(opts.lengthUnit), confirm = confirmOption(opts.confirm);
+  const keys = keysOption(opts.keys), confirm = confirmOption(opts.confirm);
+  let unit = lengthUnitOption(opts.lengthUnit); // API 5 `setLengthUnit` changes it; the document stays mm
   const hostKeys = keys === "host", selecting = selectionOption(opts.selection); // ADR 0043 Errata 2
   let hostTheme = checkTheme(opts.theme);
   const doc = getDoc(container);
@@ -95,7 +96,7 @@ export function create(container, opts = {}) {
 
   const view = createViewport(canvas);
   const layers = createLayers(() => scene); // feature "annotations": the Construction layer shown or hidden
-  const osnap = createOsnap({ view, scene: () => layers.shown(), params, tool: () => activeTool, pts: () => gesturePts, unit, tell: (...a) => tell(...a), tracked: () => { followCursor(); redraw(); }, barR: () => feature?.barR() ?? null, noFrom: () => feature?.freePoint() ?? false });
+  const osnap = createOsnap({ view, scene: () => layers.shown(), params, tool: () => activeTool, pts: () => gesturePts, get unit() { return unit; }, tell: (...a) => tell(...a), tracked: () => { followCursor(); redraw(); }, barR: () => feature?.barR() ?? null, noFrom: () => feature?.freePoint() ?? false });
   osnap.set(createAids, params, params.ortho === true && opts.drafting?.ortho === true);
   const v2 = version === 2 ? createV2Tools({
     getScene: () => scene, params, selectedIds, applyOp: (op) => commit([op]),
@@ -115,7 +116,7 @@ export function create(container, opts = {}) {
   });
   // Features "selection", "grips", "modify" (ADR 0043 Errata 2): on with `selection: true` only.
   const feature = selecting ? createSelectFeature({
-    scene: () => layers.shown(), view, unit, params, selectedIds, emit: (t, p) => events.emit(t, p), tell: (...a) => tell(...a), confirm, snap: () => snapState,
+    scene: () => layers.shown(), view, get unit() { return unit; }, params, selectedIds, emit: (t, p) => events.emit(t, p), tell: (...a) => tell(...a), confirm, snap: () => snapState,
     commit: (ops, label) => (grouped() ? applyOps(ops, { label }) : applyOp(ops.length === 1 ? ops[0] : ops)),
     begin: (tool) => switchTool(tool, "cancelled"), end: (ended) => switchTool("select", ended), tool: () => activeTool,
     pts: () => gesturePts, idle: () => activeTool === "select" && gestureCount() === 0 && !readOnly && !osnap.asking(), // a host's getPoint takes the click
@@ -517,12 +518,8 @@ export function create(container, opts = {}) {
   const onKeyDown = (evt) => { if (!disposed) routeKey(evt, keyCtx); };
   const onCmdKeyDown = (evt) => { if (!disposed) commandKey(evt, keyCtx); };
 
-  canvas.addEventListener("mousemove", onMouseMove);
-  canvas.addEventListener("mouseleave", onMouseLeave);
-  canvas.addEventListener("mousedown", onMouseDown);
-  canvas.addEventListener("mouseup", onMouseUp);
-  canvas.addEventListener("wheel", onWheel);
-  canvas.addEventListener("contextmenu", onContextMenu);
+  const canvasListeners = [["mousemove", onMouseMove], ["mouseleave", onMouseLeave], ["mousedown", onMouseDown], ["mouseup", onMouseUp], ["wheel", onWheel], ["contextmenu", onContextMenu]];
+  for (const [type, fn] of canvasListeners) canvas.addEventListener(type, fn);
   cmdInput.addEventListener("keydown", onCmdKeyDown);
   const listenKeys = !hostKeys && typeof container.addEventListener === "function";
   if (listenKeys) container.addEventListener("keydown", onKeyDown);
@@ -563,6 +560,10 @@ export function create(container, opts = {}) {
     getView: () => viewOf(view),
     setView(patch) { applyViewPatch(view, patch); followCursor(); redraw(); return viewOf(view); },
     getDrafting, setDrafting, setTheme,
+    // API 5, additive: the unit a person reads and types (prompts, readout, grid step, dimensions);
+    // the document, the view and every op stay in mm. Returns the unit now in force.
+    getLengthUnit: () => unit,
+    setLengthUnit(next) { unit = lengthUnitOption(next, "setLengthUnit:"); cmdInput.placeholder = commandPlaceholder(unit); drafting.setUnit(unit); showPrompt(); redraw(); return unit; },
     // Feature "osnap" (ADR 0043 Errata 1): a host's one point and a one-shot override. Feature
     // "annotations" (Errata 3): the Construction layer shown or hidden (view state).
     getPoint: (o) => { const p = osnap.getPoint(o); followCursor(); redraw(); return p; },
@@ -581,12 +582,7 @@ export function create(container, opts = {}) {
       disposed = true;
       osnap.dispose();
       events.clear();
-      canvas.removeEventListener("mousemove", onMouseMove);
-      canvas.removeEventListener("mouseleave", onMouseLeave);
-      canvas.removeEventListener("mousedown", onMouseDown);
-      canvas.removeEventListener("mouseup", onMouseUp);
-      canvas.removeEventListener("wheel", onWheel);
-      canvas.removeEventListener("contextmenu", onContextMenu);
+      for (const [type, fn] of canvasListeners) canvas.removeEventListener(type, fn);
       cmdInput.removeEventListener("keydown", onCmdKeyDown);
       if (listenKeys) container.removeEventListener("keydown", onKeyDown);
       if (typeof root.remove === "function") root.remove();

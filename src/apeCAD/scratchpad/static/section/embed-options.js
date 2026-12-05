@@ -26,10 +26,11 @@ export function keysOption(value) {
   throw new Error(`APECADSection.create: keys ${show(value)} is not supported, expected "client" or "host"`);
 }
 
-export function lengthUnitOption(value) {
+// `lengthUnit` (create) and `setLengthUnit(unit)` (API 5, additive): mm, cm, m, in or ft.
+export function lengthUnitOption(value, where = "create: lengthUnit") {
   if (value === undefined || value === null) return "mm";
   if (typeof value === "string" && Object.hasOwn(LENGTH_UNITS, value)) return value;
-  throw new Error(`APECADSection.create: lengthUnit ${show(value)} is not supported, expected mm, cm, m or in`);
+  throw new Error(`APECADSection.${where} ${show(value)} is not supported, expected mm, cm, m, in or ft`);
 }
 
 // `drafting` (create) and `setDrafting` (a patch): the drafting params by name; each value is

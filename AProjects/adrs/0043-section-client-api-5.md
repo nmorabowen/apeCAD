@@ -251,3 +251,18 @@ without `selection: true` and an `osnap` drafting key nothing changes, and API 4
    perpendicular foot from the second origin.
 
 Tests: `tests/js/section-seats.test.mjs`.
+
+## Errata 5 — the length unit changes in place; ft (Proposed (prototype), 2026-12-04)
+
+From apeSection's polish round. Additive: `create` without `lengthUnit` and API 4 are unchanged.
+
+1. **`setLengthUnit(unit)`** and **`getLengthUnit()`**. The unit a person reads and types
+   (prompts, the readout, the grid step, dimension text, typed input) changes without
+   recreating the client: the scene, the view, the selection and a command in progress stay.
+   The document and every op stay in mm. An unknown unit is refused by name and the unit in
+   force is kept. Before, a host whose display unit changed had to dispose and recreate the
+   client.
+2. **`ft`** (304.8 mm) joins mm, cm, m and in, for `lengthUnit`, `setLengthUnit` and a unit
+   typed after a number (`2 ft`).
+
+Tests: `tests/js/section-length-unit.test.mjs`.

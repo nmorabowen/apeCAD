@@ -94,6 +94,9 @@ export function el(doc, tag, className = "", text = "") {
 // The client's own DOM: its root, toolbar (tool buttons, Undo, Redo, Explode in v2, Fit), stage
 // and canvas, sidebar panels and bottom row, moved unchanged out of `apecad-section.js::create`
 // (feature "osnap" needed its lines). `on`: {tool(id), undo(), redo(), explode() or null, fit()}.
+// The command line's hint in the length unit a person types (`setLengthUnit` sets it again).
+export const commandPlaceholder = (unit) => (unit === "mm" ? "x,y (mm)  @dx,dy  @r<deg  500 (mm)  t 250 (mm)  c  u" : `x,y (${unit})  @dx,dy  @r<deg  20 (${unit})  t  c  u`);
+
 export function createShell({ doc, chrome, unit, readOnly, home, tools, on }) {
   const root = el(doc, "div", chrome.bare ? "apecad-section-root apecad-section-bare" : "apecad-section-root");
   const toolbar = el(doc, "div", "apecad-section-toolbar");
@@ -107,7 +110,7 @@ export function createShell({ doc, chrome, unit, readOnly, home, tools, on }) {
   const promptLabel = el(doc, "span", "apecad-section-prompt", "Ready");
   const cmdInput = el(doc, "input", "apecad-section-cmd");
   cmdInput.type = "text";
-  cmdInput.placeholder = unit === "mm" ? "x,y (mm)  @dx,dy  @r<deg  500 (mm)  t 250 (mm)  c  u" : `x,y (${unit})  @dx,dy  @r<deg  20 (${unit})  t  c  u`;
+  cmdInput.placeholder = commandPlaceholder(unit);
   if (readOnly) cmdInput.disabled = true;
   const statusLabel = el(doc, "span", "apecad-section-status", "0 bars");
   const toolButtons = new Map();

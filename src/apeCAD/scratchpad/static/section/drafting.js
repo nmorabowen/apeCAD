@@ -164,7 +164,8 @@ export const readoutText = (pt, unit = "mm") => {
 // The status row: the finish/cancel hint, the x,y readout, the grid step in mm and the Grid,
 // Snap and Ortho toggles. `setParam(key, value)` is the editor's own (it validates and redraws);
 // `say(text)` shows a refusal in the prompt.
-export function createDraftingBar({ doc, el, params, setParam, say, readOnly = false, home = null, unit = "mm" }) {
+export function createDraftingBar({ doc, el, params, setParam, say, readOnly = false, home = null, unit: firstUnit = "mm" }) {
+  let unit = firstUnit;
   const node = el(doc, "div", "apecad-section-drafting");
   const hint = el(doc, "span", "apecad-section-hint", "");
   const readout = el(doc, "span", "apecad-section-readout", readoutText(null, unit));
@@ -218,6 +219,15 @@ export function createDraftingBar({ doc, el, params, setParam, say, readOnly = f
     node, stepInput, buttons, refresh,
     setHint: (text) => { hint.textContent = text; },
     setReadout: (pt) => { readout.textContent = readoutText(pt, unit); },
+    // `setLengthUnit`: the step's label and title, its value and the readout in the new unit.
+    setUnit(next) {
+      unit = next;
+      stepLabel.textContent = `Grid step (${unit})`;
+      stepLabel.appendChild(stepInput);
+      stepInput.title = `Grid and snap step, in ${unit}`;
+      readout.textContent = readoutText(null, unit);
+      refresh();
+    },
     readout: () => readout.textContent,
   };
 }

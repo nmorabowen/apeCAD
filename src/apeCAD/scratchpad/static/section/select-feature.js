@@ -29,16 +29,16 @@ export function selectionOption(value) {
 export function createSelectFeature(ctx) {
   let modify = null;
   const sel = createSelectSession({
-    scene: ctx.scene, view: ctx.view, unit: ctx.unit, selectedIds: ctx.selectedIds,
+    scene: ctx.scene, view: ctx.view, get unit() { return ctx.unit; }, selectedIds: ctx.selectedIds,
     emit: (p) => ctx.emit("selection", p),
     idle: ctx.idle, picking: () => modify.picking(),
     grip: (g, sp) => modify.grip(g, sp),
   });
   modify = createModify({
-    scene: ctx.scene, view: ctx.view, unit: ctx.unit, sel, pts: ctx.pts, commit: ctx.commit, confirm: ctx.confirm,
+    scene: ctx.scene, view: ctx.view, get unit() { return ctx.unit; }, sel, pts: ctx.pts, commit: ctx.commit, confirm: ctx.confirm,
     tell: ctx.tell, begin: ctx.begin, end: ctx.end, tool: ctx.tool,
   });
-  const ann = createAnnotate({ scene: ctx.scene, view: ctx.view, unit: ctx.unit, pts: ctx.pts, commit: ctx.commit, tell: ctx.tell, end: ctx.end, tool: ctx.tool, snap: ctx.snap });
+  const ann = createAnnotate({ scene: ctx.scene, view: ctx.view, get unit() { return ctx.unit; }, pts: ctx.pts, commit: ctx.commit, tell: ctx.tell, end: ctx.end, tool: ctx.tool, snap: ctx.snap });
   const mine = () => isAnnotate(ctx.tool());
 
   return {
