@@ -150,7 +150,9 @@ export function createSelectSession(ctx) {
 
   // What the cursor rests on; the cycling index survives while the candidates stay the same.
   function hoverAt(sp) {
-    const shapes = ctx.idle() || ctx.picking() ? hitCandidates(pickable(), sp, ctx.view) : [];
+    // The hover never counts `filtered`: only a pick (click, box, Ctrl+A) says what it left out.
+    const passing = () => shapesOf(scene()).filter((x) => shapePasses(layers, x));
+    const shapes = ctx.idle() || ctx.picking() ? hitCandidates(passing(), sp, ctx.view) : [];
     const key = keyOf(shapes.map((s) => s.ref));
     if (hover && hover.key === key) { hover.at = sp; return hover; }
     hover = shapes.length ? { at: sp, shapes, index: 0, key } : null;
@@ -237,6 +239,6 @@ export function createSelectSession(ctx) {
     getFilter: () => filterState(classes),
     down, move, up, cycle, pick, contextAt, grips,
     hover: () => (hover && !press ? hover : null), press: () => press,
-    clear: () => set([]),
+    clear: () => { filtered = 0; return set([]); }, // Esc is no filtered pick
   };
 }

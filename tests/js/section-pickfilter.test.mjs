@@ -214,3 +214,19 @@ test("pickAt: the object a drop lands on, by the filter or by kinds; show paints
   assert.equal(m.transport.requests.length, 0);
   assert.throws(() => m.ed.pickAt("a", 2), /clientX and clientY numbers/);
 });
+
+test("Esc after the cursor crossed what the filter leaves out reports no filtered pick", async () => {
+  const m = await mount();
+  m.ed.setPickFilter(["bar"]);
+  m.fire("mousemove", [120, 400]); // over the face, on no bar: the hover leaves the face out
+  m.fire("mousemove", [200, 300]);
+  const n = m.of("selection").length;
+  m.ed.cancel();
+  assert.equal(m.of("selection").length, n, "an empty selection cleared again says nothing");
+  await m.click([60, 60]);
+  assert.deepEqual(m.last().ids, [8]);
+  m.fire("mousemove", [120, 400]);
+  m.ed.cancel();
+  assert.deepEqual(m.last().ids, []);
+  assert.equal(m.last().filtered, 0, "Esc is no filtered pick");
+});
