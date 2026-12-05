@@ -1,4 +1,5 @@
-"""Hook ticks on hoops and crossties (spec ape-design.md §3.2): geometry and SVG grouping."""
+"""Hook ticks on hoops (spec ape-design.md §3.2) and crosstie hooks as the section client draws
+them (ACI 318-25 §25.3, §25.7.1.6): geometry and SVG grouping."""
 
 from __future__ import annotations
 
@@ -9,7 +10,8 @@ import pytest
 
 from _section_fixtures import c_wall_crossties, rect_boundary_hoops
 from apeCAD.document import Document
-from apeCAD.entities import Bar, Entity, EntityId, Point
+from apeCAD.entities import Bar, Crosstie, Entity, EntityId, Point
+from apeCAD.geometry import XYZ
 from apeCAD.render import render_svg
 from apeCAD.render.drawable import Drawable
 from apeCAD.render.section import section_drawable
@@ -56,38 +58,64 @@ def _drawable(doc: Document, entity_id: EntityId) -> Drawable:
     return d
 
 
-def test_a_135_90_crosstie_draws_one_135_and_one_90_tick() -> None:
-    doc = c_wall_crossties()
-    tie = doc.crossties()[0]
-    assert tie.hooks == "135-90"
-    d = _drawable(doc, tie.entity_id)
-    assert len(d.paths) == 3
-    (a, b), _ = d.paths[0]
-    ticks = [path for path, closed in d.paths[1:] if not closed]
-    assert len(ticks) == 2
-    bends: list[float] = []
-    for (start, end), bar_id, arriving in zip(
-        ticks, (tie.bar_a_id, tie.bar_b_id), (_direction(b, a), _direction(a, b)), strict=True
-    ):
-        tail = _direction(start, end)
-        bends.append(_angle_deg(arriving, tail))
-        assert math.dist(start, end) == pytest.approx(6.0 * tie.diameter_mm)
-        # Tangent to the bar's tie circle: radius of the bar plus half the tie.
-        radius = 20.0 / 2.0 + tie.diameter_mm / 2.0
-        assert _offset(_centre(doc, bar_id), start, tail) == pytest.approx(radius)
-        assert math.dist(start[:2], _centre(doc, bar_id)) == pytest.approx(radius)
-    assert bends == [pytest.approx(135.0), pytest.approx(90.0)]
+def _tie_drawable(**fields: object) -> Drawable:
+    """A crosstie from (0, 0), a Ø16 bar, to (300, 0), a Ø20 bar, Ø10, with `fields`."""
+    entities: dict[EntityId, Entity] = {
+        1: Point(1, XYZ(0.0, 0.0, 0.0)),
+        2: Point(2, XYZ(300.0, 0.0, 0.0)),
+        3: Bar(3, 1, "Ø16", 16.0),
+        4: Bar(4, 2, "Ø20", 20.0),
+    }
+    tie = Crosstie(5, 3, 4, "Ø10", 10.0, 150.0, **fields)  # pyright: ignore[reportArgumentType]
+    d = section_drawable(entities, tie, None)
+    assert d is not None
+    return d
 
 
-def test_a_135_135_crosstie_draws_two_135_ticks() -> None:
+def _bend_deg(hook: tuple[Vec3, ...], arriving: tuple[float, float]) -> float:
+    return _angle_deg(arriving, _direction(hook[-2], hook[-1]))
+
+
+def test_a_crosstie_draws_the_hooks_the_section_client_draws() -> None:
+    """The same points as `crosstie-hooks.js::crosstiePath` for this tie (node, 2026-12-04)."""
+    d = _tie_drawable(hooks="135-90", hook_90_end="A", extension_135_mm=100.0)
+    (run, _), (hook_a, _), (hook_b, _) = d.paths
+    assert [p[:2] for p in run] == [pytest.approx((12.0, 25.0)), pytest.approx((290.0, 25.0))]
+    assert hook_a[-1][:2] == pytest.approx((-13.0, -60.0))
+    assert hook_b[-1][:2] == pytest.approx((236.96699141100896, -88.38834764831844))
+
+
+def test_the_90_degree_hook_is_at_the_end_the_tie_names() -> None:
+    for end, bends in (("A", [90.0, 135.0]), ("B", [135.0, 90.0]), (None, [135.0, 90.0])):
+        d = _tie_drawable(hooks="135-90", hook_90_end=end)
+        (run, _), (hook_a, _), (hook_b, _) = d.paths
+        got = [
+            _bend_deg(hook_a, _direction(run[1], run[0])),
+            _bend_deg(hook_b, _direction(run[0], run[1])),
+        ]
+        assert got == [pytest.approx(b) for b in bends], end
+
+
+def test_hook_tails_follow_the_code_defaults_and_the_tie_own_fields() -> None:
+    (_, (a, _), (b, _)) = _tie_drawable(hooks="135-90").paths
+    assert math.dist(a[-2], a[-1]) == pytest.approx(75.0)  # 135°: max(6 db, 75 mm)
+    assert math.dist(b[-2], b[-1]) == pytest.approx(60.0)  # 90°: 6 db
+    (_, (a, _), _) = _tie_drawable(extension_135_mm=120.0, bend_diameter_mm=80.0).paths
+    assert math.dist(a[-2], a[-1]) == pytest.approx(120.0)
+    # The bend's centreline radius is ri + db / 2, ri = max(bend / 2, bar radius) = 40.
+    assert math.dist(a[0], a[6]) == pytest.approx(2 * 45.0 * math.sin(math.radians(135.0 / 4)))
+
+
+def test_a_135_135_crosstie_draws_two_135_hooks() -> None:
     doc = c_wall_crossties()
     left, right = doc.crossties()[0].bar_a_id, doc.crossties()[0].bar_b_id
     tie = doc.add_crosstie(left, right, "Ø12", 100.0)
     d = _drawable(doc, tie.entity_id)
-    (a, b), _ = d.paths[0]
-    arrivals = (_direction(b, a), _direction(a, b))
-    bends = [_angle_deg(arr, _direction(*p)) for arr, (p, _) in zip(arrivals, d.paths[1:],
-                                                                      strict=True)]
+    (run, _), (hook_a, _), (hook_b, _) = d.paths
+    bends = [
+        _bend_deg(hook_a, _direction(run[1], run[0])),
+        _bend_deg(hook_b, _direction(run[0], run[1])),
+    ]
     assert bends == [pytest.approx(135.0), pytest.approx(135.0)]
 
 

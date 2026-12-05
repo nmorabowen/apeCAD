@@ -2,8 +2,9 @@
 
 Everything is plan geometry on the bars' and outline's own z. A hoop draws as a tie around
 its bars: the hull of the bar centres, offset by each bar's radius plus half the tie
-diameter, with round corners. Hoops and crossties carry their hook ticks (spec §3.2) as
-extra open paths after the main one, so `paths[0]` is always the ring or the tie itself.
+diameter, with round corners. A hoop carries its closing hook ticks (spec §3.2), a crosstie its
+two hooks as the section client draws them, as extra open paths after the main one, so
+`paths[0]` is always the ring or the tie's straight run.
 Nothing here is mechanics; apeConcrete owns that.
 
 A v2 face (ADR 0039) draws on the layer of its role, its outer boundary then its holes as
@@ -45,6 +46,7 @@ from apeCAD.entities import (
     Solid,
     WallLeg,
 )
+from apeCAD.ops.section_ties import crosstie_hooks
 from apeCAD.render.drawable import Drawable, Path3
 from apeCAD.render.tessellate import circle_points, fan_points
 from apeCAD.render.views import Vec3
@@ -209,31 +211,77 @@ def _closing_ticks(centres: list[Vec3], radius: float, tie_mm: float) -> list[Pa
 
 
 def _crosstie(entities: Mapping[EntityId, Entity], tie: Crosstie) -> Drawable | None:
-    """Bar centre to bar centre, a hook tick at each end: `hooks` is "<at a>-<at b>".
-
-    A 90° tail truly runs down the far face of its bar, on top of the hoop leg there, so it
-    draws on the core side instead: tangent where the tie meets the bar's tie circle.
+    """The crosstie as the section client draws it (`crosstie-hooks.js::crosstiePath`), ACI
+    318-25 §25.3.2, §25.3.4, §25.7.1.6: `paths[0]` is the straight run, tangent to the two bars
+    it engages; `paths[1]` and `paths[2]` are the hooks at A and B, each the bend round the far
+    side of its bar (135° or 90°) then the straight tail. The hook fields (`hook_90_end`,
+    `bend_diameter_mm`, `extension_135_mm`, `extension_90_mm`) apply; a None is the code default
+    (`ops/section_ties.py::crosstie_hooks`).
     """
     bar_ids = (tie.bar_a_id, tie.bar_b_id)
     ends = _bar_centres(entities, bar_ids)
     if len(ends) != 2:
         return None
-    paths: list[Path3] = [(tuple(ends), False)]
     a, b = ends
-    if math.hypot(b[0] - a[0], b[1] - a[1]) > 0.0:
-        angles = [float(part) for part in tie.hooks.split("-")]
-        arrivals = ((a, _unit(b, a)), (b, _unit(a, b)))
-        for bar_id, (end, arriving), angle in zip(bar_ids, arrivals, angles, strict=True):
-            bar = entities[bar_id]
-            assert isinstance(bar, Bar)
-            radius = bar.diameter_mm / 2.0 + tie.diameter_mm / 2.0
-            length = 6.0 * tie.diameter_mm
-            if angle == 90.0:
-                paths.append(_core_side_tick(end, radius, arriving, length))
-            else:
-                paths.append(_tick(end, radius, arriving, angle, length))
+    length = math.hypot(b[0] - a[0], b[1] - a[1])
+    if length <= 1e-9:
+        return Drawable(tie.entity_id, "crosstie", (((a, b), False),), _mean(ends), tie.label)
+    radii: list[float] = []
+    for bar_id in bar_ids:
+        bar = entities[bar_id]
+        assert isinstance(bar, Bar)
+        radii.append(bar.diameter_mm / 2.0)
+    detail = crosstie_hooks(
+        tie.hooks, tie.diameter_mm, tie.hook_90_end, tie.bend_diameter_mm,
+        tie.extension_135_mm, tie.extension_90_mm,
+    )
+    u = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+    n = (-u[1], u[0])
+    arc_a, tail_a = _hook_end(
+        a, radii[0], u, n, tie.diameter_mm, detail.bend_diameter_mm,
+        detail.angle_a_deg, detail.extension_a_mm,
+    )
+    arc_b, tail_b = _hook_end(
+        b, radii[1], (-u[0], -u[1]), n, tie.diameter_mm, detail.bend_diameter_mm,
+        detail.angle_b_deg, detail.extension_b_mm,
+    )
+    paths: list[Path3] = [
+        ((arc_a[0], arc_b[0]), False),
+        ((*arc_a, tail_a), False),
+        ((*arc_b, tail_b), False),
+    ]
     return Drawable(tie.entity_id, "crosstie", tuple(paths), _mean(ends), tie.label)
 
+
+def _hook_end(
+    centre: Vec3,
+    r_bar: float,
+    u: tuple[float, float],
+    n: tuple[float, float],
+    db: float,
+    bend: float,
+    angle_deg: float,
+    extension: float,
+    steps: int = 12,
+) -> tuple[list[Vec3], Vec3]:
+    """One end of a crosstie (`crosstie-hooks.js::end`): the bend about `centre + (ri - r_bar) u`
+    of centreline radius `ri + db / 2`, `ri = max(bend / 2, r_bar)`, from the run's tangent
+    point (phi = 0, on side `n`) round the far side of the bar through `angle_deg`, then the
+    tail of `extension`. `u` points from this end to the other."""
+    ri = max(bend / 2.0, r_bar)
+    k, rc, z = ri - r_bar, ri + db / 2.0, centre[2]
+    ox, oy = centre[0] + k * u[0], centre[1] + k * u[1]
+
+    def at(phi: float) -> Vec3:
+        c, s = math.cos(phi), math.sin(phi)
+        return (ox + rc * (c * n[0] - s * u[0]), oy + rc * (c * n[1] - s * u[1]), z)
+
+    theta = math.radians(angle_deg)
+    arc = [at(theta * i / steps) for i in range(steps + 1)]
+    tx = -math.sin(theta) * n[0] - math.cos(theta) * u[0]
+    ty = -math.sin(theta) * n[1] - math.cos(theta) * u[1]
+    last = arc[-1]
+    return arc, (last[0] + extension * tx, last[1] + extension * ty, z)
 
 
 def _tick(
@@ -250,16 +298,6 @@ def _tick(
     dy = arriving[0] * sin_t + arriving[1] * cos_t
     side = 1.0 if turn_deg > 0 else -1.0
     sx, sy = centre[0] + side * radius * dy, centre[1] - side * radius * dx
-    z = centre[2]
-    return ((sx, sy, z), (sx + length * dx, sy + length * dy, z)), False
-
-
-def _core_side_tick(
-    centre: Vec3, radius: float, arriving: tuple[float, float], length: float
-) -> Path3:
-    """A 90° tail drawn where the tie meets its bar's tie circle, square to the tie."""
-    sx, sy = centre[0] - radius * arriving[0], centre[1] - radius * arriving[1]
-    dx, dy = -arriving[1], arriving[0]
     z = centre[2]
     return ((sx, sy, z), (sx + length * dx, sy + length * dy, z)), False
 

@@ -140,3 +140,11 @@ and the scene only when set, so old logs and scenes read the same; the section b
 hash) does not carry them: they are drawing detail, not mechanics. The 2-D client draws a
 crosstie as its hooked centreline (`static/section/crosstie-hooks.js`): the run tangent to the
 two bars, a bend round each bar's far side, the 135° tail turned into the core.
+
+**Addendum (2026-12-04, polish round, Proposed (prototype)).** The renderer
+(`render/section.py`, `render_svg`, `render_png`, DXF) draws a crosstie with the same hooks as
+the client: `paths[0]` is the straight run tangent to the two bars, `paths[1]` and `paths[2]`
+the hooks at A and B (the bend round the far side of the bar, then the tail), with
+`hook_90_end`, `bend_diameter_mm` and both extensions applied (`ops/section_ties.py::
+crosstie_hooks`). Before, a report figure drew a straight centre-to-centre line with a 6 db tick
+at each end, the 90° one always at B. The goldens with crossties were regenerated.
