@@ -11,7 +11,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from apeCAD.draft import annotate, create, edit, meta, rebar, section, templates, transform
+from apeCAD.draft import (
+    annotate,
+    create,
+    edit,
+    materials,
+    meta,
+    rebar,
+    section,
+    templates,
+    transform,
+)
 from apeCAD.draft.state import DraftState, RecordingEntities
 from apeCAD.errors import DocumentError
 from apeCAD.ops import (
@@ -47,6 +57,7 @@ from apeCAD.ops import (
     ArrayPolar,
     BreakCrossing,
     ChamferCorner,
+    ClearBarMaterial,
     Delete,
     EditSectionTemplate,
     ExplodeSectionTemplate,
@@ -62,6 +73,7 @@ from apeCAD.ops import (
     SetLabel,
     SetLegReinforcement,
     SetMaterial,
+    SetTemplateMaterial,
     SetTieBars,
     SetTransverse,
     Sew,
@@ -127,6 +139,8 @@ HANDLERS: dict[type[object], Handler] = {
     ExplodeSectionTemplate: templates.explode_section_template,
     AddConstructionLine: annotate.add_construction_line,
     AddDimension: annotate.add_dimension,
+    ClearBarMaterial: materials.clear_bar_material,
+    SetTemplateMaterial: materials.set_template_material,
 }
 
 
@@ -138,6 +152,8 @@ def apply_op(state: DraftState, op: Op) -> Op:
     if not state.template_ids:
         if isinstance(state.entities, RecordingEntities):  # the last template went
             state.entities = dict(state.entities)
+        return handler(state, op)
+    if isinstance(op, SetTemplateMaterial):  # it keeps the lock's rule itself (draft.materials)
         return handler(state, op)
     if not isinstance(state.entities, RecordingEntities):
         state.entities = RecordingEntities(state.entities)

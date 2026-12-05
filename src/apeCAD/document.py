@@ -58,6 +58,7 @@ from apeCAD.ops import (
     AddLineChain,
     ArrayLinear,
     ArrayPolar,
+    ClearBarMaterial,
     Delete,
     EditSectionTemplate,
     ExplodeSectionTemplate,
@@ -68,6 +69,7 @@ from apeCAD.ops import (
     SetLabel,
     SetLegReinforcement,
     SetMaterial,
+    SetTemplateMaterial,
     SetTieBars,
     SetTransverse,
     Sew,
@@ -445,6 +447,8 @@ _NO_PRODUCT = (
     AddFaceHole,
     EditSectionTemplate,
     ExplodeSectionTemplate,
+    ClearBarMaterial,
+    SetTemplateMaterial,
 )
 """Ops that change the draft without producing exactly one entity to return."""
 

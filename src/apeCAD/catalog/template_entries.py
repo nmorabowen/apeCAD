@@ -11,7 +11,13 @@ checks its own params when it expands, and refuses a bad one by name with
 from __future__ import annotations
 
 from apeCAD.catalog.spec import LABEL, OUTPUT_ID, OpSpec, entry
-from apeCAD.ops import AddSectionTemplate, EditSectionTemplate, ExplodeSectionTemplate
+from apeCAD.ops import (
+    AddSectionTemplate,
+    ClearBarMaterial,
+    EditSectionTemplate,
+    ExplodeSectionTemplate,
+    SetTemplateMaterial,
+)
 from apeCAD.section.templates import TEMPLATES
 
 _TEMPLATE = f"Template name: one of {', '.join(TEMPLATES)}."
@@ -83,5 +89,31 @@ TEMPLATE_ENTRIES: tuple[OpSpec, ...] = (
         "none",
         {"template_id": _TEMPLATE_ID},
         {"template_id": 1},
+    ),
+    # ADR 0043 Errata 8 (Proposed (prototype)): the material ops, additive.
+    entry(
+        SetTemplateMaterial,
+        "Set one material param of a section template (its concrete, its bars' steel or a "
+        "CFT tube's steel) and rename its children in place; ids and the template stay.",
+        "none",
+        {
+            "template_id": _TEMPLATE_ID,
+            "param": '"material" (the concrete, or the core of a CFT), "bar_material" (the '
+            'steel of the bars, on a template that places bars) or "steel_material" (a CFT '
+            "tube).",
+            "material": "The material name; null removes bar_material, so the bars take the "
+            "section's default bar steel (material and steel_material are required).",
+        },
+        {"template_id": 1, "param": "bar_material", "material": "A630-420H"},
+    ),
+    entry(
+        ClearBarMaterial,
+        "Put bars back to the section's default bar steel (their material becomes null).",
+        "none",
+        {
+            "entity_ids": "Ids of the bars; anything else is refused. A template's bars take "
+            "SetTemplateMaterial with bar_material null."
+        },
+        {"entity_ids": [5]},
     ),
 )

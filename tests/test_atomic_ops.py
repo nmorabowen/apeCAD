@@ -70,6 +70,7 @@ _WORDS = {
     + ("linear", "aligned", "radius", "diameter"),  # the annotation ops' kinds (ADR 0044)
     "axis": ("x", "y", "z"),
     "catalog": ("AISC 16", "  "),
+    "param": ("material", "bar_material", "steel_material", "colour"),  # ADR 0043 Errata 8
 }
 
 

@@ -34,6 +34,7 @@ from apeCAD.ops import (
     AddSteelShape,
     AddWallChain,
     AddWallLeg,
+    ClearBarMaterial,
     SetBarSize,
     SetCover,
     SetLegReinforcement,
@@ -122,6 +123,10 @@ class SectionTypedOps(TypedOps):
 
     def set_material(self, entity_ids: Sequence[EntityId], material: str) -> None:
         self._apply(SetMaterial(entity_ids=tuple(entity_ids), material=material))
+
+    def clear_bar_material(self, entity_ids: Sequence[EntityId]) -> None:
+        """Bars back to the section's default bar steel (ADR 0043 Errata 8)."""
+        self._apply(ClearBarMaterial(entity_ids=tuple(entity_ids)))
 
     def set_transverse(
         self,

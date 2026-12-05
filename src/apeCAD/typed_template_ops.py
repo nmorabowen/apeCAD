@@ -11,7 +11,12 @@ from collections.abc import Mapping
 
 from apeCAD.entities import EntityId, SectionTemplate
 from apeCAD.errors import DocumentError
-from apeCAD.ops import AddSectionTemplate, EditSectionTemplate, ExplodeSectionTemplate
+from apeCAD.ops import (
+    AddSectionTemplate,
+    EditSectionTemplate,
+    ExplodeSectionTemplate,
+    SetTemplateMaterial,
+)
 from apeCAD.typed_ops import TypedOps
 
 
@@ -55,6 +60,14 @@ class TemplateTypedOps(TypedOps):
     def explode_section_template(self, template_id: EntityId) -> None:
         """Drop the template and keep its children as a freehand drawing."""
         self._apply(ExplodeSectionTemplate(template_id=template_id))
+
+    def set_template_material(
+        self, template_id: EntityId, param: str, material: str | None
+    ) -> SectionTemplate:
+        """Set one material param of a template, its children renamed in place (ADR 0043
+        Errata 8); returns the template."""
+        self._apply(SetTemplateMaterial(template_id=template_id, param=param, material=material))
+        return self._template(template_id)
 
     def section_templates(self) -> tuple[SectionTemplate, ...]:
         """The section templates, by id. `Document` supplies it."""

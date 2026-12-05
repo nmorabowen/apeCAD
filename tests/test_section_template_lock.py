@@ -41,6 +41,7 @@ from apeCAD.ops import (
     SetCover,
     SetLabel,
     SetMaterial,
+    SetTemplateMaterial,
     Sew,
     Simplify,
     Tag,
@@ -269,6 +270,14 @@ def _assert_lock_holds(doc: Document) -> None:
                 assert owners.get(entity_id) == owners[ref], (entity, ref)
 
 
+def _unnamed(children: dict[int, Any]) -> dict[int, Any]:
+    """The children with every material name left out (`SetTemplateMaterial`, Errata 8)."""
+    return {
+        c: replace(e, material=None) if isinstance(e, (Bar, SectionFace)) else e
+        for c, e in children.items()
+    }
+
+
 def _templated_fixture() -> tuple[Document, SectionTemplate]:
     doc = _fixture()
     template = doc.add_section_template("rect_column", {**RECT, "center_mm": [20000, 300]})
@@ -314,4 +323,7 @@ def test_hostile_ops_on_a_templated_document_keep_the_lock(op_type: type[Any]) -
         for template_id, before in children.items():
             now = doc.entity(template_id) if template_id in doc.entity_ids() else None
             if isinstance(now, SectionTemplate) and set(now.child_ids) == set(before):
-                assert {c: doc.entity(c) for c in now.child_ids} == before, op
+                after = {c: doc.entity(c) for c in now.child_ids}
+                if op_type is SetTemplateMaterial:  # on purpose: names change, nothing else
+                    after, before = _unnamed(after), _unnamed(before)
+                assert after == before, op

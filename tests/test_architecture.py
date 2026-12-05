@@ -36,6 +36,7 @@ DRAFT_RANK: dict[str, int] = {
     "meta": 3,
     "section": 3,
     "rebar": 3,
+    "materials": 3,  # the material ops (ADR 0043 Errata 8): they use templates
     "dispatch": 4,
 }
 
