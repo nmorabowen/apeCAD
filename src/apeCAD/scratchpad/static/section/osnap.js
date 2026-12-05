@@ -106,8 +106,7 @@ export function insetRing(ring, d) {
 // The bar-centre ring of guide `g` for a bar of `seat.barD` (and a tie of `seat.tieD`, else the
 // guide's): the guide's own ring when the sizes are its own, else its cover ring moved inward by
 // tie + bar / 2 (`cover + tie + bar / 2` from the face, as `SetCover` places it).
-function seatRing(g, seat) {
-  const own = ringOf(g.bar_centre_ring_mm);
+function seatRing(g, seat, own = ringOf(g.bar_centre_ring_mm)) {
   if (!seat || !(seat.barD > 0)) return own;
   const tie = seat.tieD > 0 ? seat.tieD : Number(g.tie_diameter_mm);
   if (Math.abs(seat.barD - Number(g.bar_diameter_mm)) < 1e-9 && Math.abs(tie - Number(g.tie_diameter_mm)) < 1e-9) return own;
@@ -184,10 +183,14 @@ export function geometryOf(scene, xlines = [], seat = null) {
   }
   for (const g of list(scene, "cover_guides")) {
     const ref = { kind: "cover", id: g.face_id ?? g.target_id ?? null };
-    for (const r of [ringOf(g.cover_ring_mm), seatRing(g, seat)]) {
+    const own = ringOf(g.bar_centre_ring_mm), seats = seatRing(g, seat, own);
+    for (const r of [ringOf(g.cover_ring_mm), own]) {
       ring(r, ref);
-      if (r) geo.guides.push({ ring: r, ref });
+      if (r && (r !== own || seats === own)) geo.guides.push({ ring: r, ref });
     }
+    // A ring for another bar size is a cover snap only: its corners are not endpoints, so a hoop's
+    // corner seat (and its "a bar is already here") keeps the corner it shares with them.
+    if (seats && seats !== own) geo.guides.push({ ring: seats, ref });
   }
   for (const t of list(scene, "circular_ties")) circle(xy(t.center_mm), Number(t.centerline_radius_mm), { kind: "tie", id: idOf(t) });
   for (const b of list(scene, "bars")) {
@@ -291,7 +294,9 @@ export function findSnap(geo, cursor, scale, modes, from = null, aperture = 10, 
   if (barR !== null && barR > 0 && (modes.has("hoopcorner") || modes.has("hoopleg"))) {
     for (const h of geo.hoops ?? []) {
       const seats = hoopSeats(h, barR), refs = h.ref ? [h.ref] : [];
-      seats.corners.forEach((c, i) => offer(c, "hoopcorner", undefined, h.corners[i]?.id != null ? [...refs, { kind: "bar", id: h.corners[i].id }] : refs));
+      // A seat pick: a hoop's corner seat goes ahead of any other point in the aperture (a guide's
+      // corner for another bar size sits a millimetre or two off it).
+      seats.corners.forEach((c, i) => offer(c, "hoopcorner", undefined, h.corners[i]?.id != null ? [...refs, { kind: "bar", id: h.corners[i].id }] : refs, sticky ? -1 : RANK.hoopcorner));
       if (modes.has("hoopleg")) for (const l of seats.legs) offer(closestOnSeg(cursor, l).point, "hoopleg", undefined, refs);
     }
   }

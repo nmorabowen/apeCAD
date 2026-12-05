@@ -122,3 +122,15 @@ test("DIMLINEAR: the location is where it is clicked, not a perpendicular foot f
   assert.equal(op.op, "AddDimension");
   assert.deepEqual(op.at_mm, [2, 240], JSON.stringify(op));
 });
+
+test("findSnap: a hoop's corner seat keeps its corner against a guide ring of another bar size", () => {
+  const guide = { ...GUIDE, bar_diameter_mm: 20, bar_centre_inset_mm: 60, bar_centre_ring_mm: rect(240, 140) };
+  const bars = rect(240, 140).map(([x, y], i) => ({ entity_id: 10 + i, centre_mm: [x, y], diameter_mm: 20 }));
+  const scene = { cover_guides: [guide], bars, hoops: [{ entity_id: 20, bar_ids: [10, 11, 12, 13], diameter_mm: 10 }] };
+  const geo = geometryOf(scene, [], { barD: 16, tieD: null });
+  const modes = new Set(["endpoint", "cover", "hoopcorner", "hoopleg", "barcentre"]);
+  const seat = [240 + Math.SQRT2, 140 + Math.SQRT2]; // a Ø16 bar tangent in the Ø20 corner bar's bend
+  const s = findSnap(geo, [seat[0] + 0.3, seat[1] + 0.3], 1, modes, null, 10, 8, true);
+  assert.equal(s.mode, "hoopcorner", JSON.stringify(s));
+  assert.ok(!geo.ends.some((p) => near(p, [242, 142])), "the Ø16 ring's corners are not endpoints");
+});

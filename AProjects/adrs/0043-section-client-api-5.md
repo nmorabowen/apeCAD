@@ -235,8 +235,9 @@ without `selection: true` and an `osnap` drafting key nothing changes, and API 4
    the document are unchanged. Before, Ø20 bars drawn hoop-first on a guide set for Ø16 sat
    58 mm in, leaving 38 mm of cover.
 2. **A guide's corner is sticky for a seat pick.** For the same tools a cover guide's corner
-   captures the cursor from twice the aperture, ahead of a point on its edges; a hoop corner
-   seat still wins a tie. Before, a click about 6 mm from a corner took the nearest point on the
+   captures the cursor from twice the aperture, ahead of a point on its edges, and a hoop's corner seat goes
+   ahead of every other point in the aperture (so "a bar is already here" still holds at an
+   occupied corner). A ring for another bar size is a cover snap only, never endpoints. Before, a click about 6 mm from a corner took the nearest point on the
    edge and skewed the hoop.
 3. **Rectangle and Circle end after one shape** with feature `modify`, as AutoCAD's RECTANG and
    CIRCLE do (`command` event `phase: "end"`, `ended: "finished"`). Without the feature the
