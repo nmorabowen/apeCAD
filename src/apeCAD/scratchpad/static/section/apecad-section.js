@@ -119,7 +119,7 @@ export function create(container, opts = {}) {
     scene: () => layers.shown(), view, get unit() { return unit; }, params, selectedIds, emit: (t, p) => events.emit(t, p), tell: (...a) => tell(...a), confirm, snap: () => snapState,
     commit: (ops, label) => (grouped() ? applyOps(ops, { label }) : applyOp(ops.length === 1 ? ops[0] : ops)),
     begin: (tool) => switchTool(tool, "cancelled"), end: (ended) => switchTool("select", ended), tool: () => activeTool,
-    pts: () => gesturePts, idle: () => activeTool === "select" && gestureCount() === 0 && !readOnly && !osnap.asking(), // a host's getPoint takes the click
+    pts: () => gesturePts, overlayActive: () => overlay.active, idle: () => activeTool === "select" && gestureCount() === 0 && !readOnly && !osnap.asking(), // a host's getPoint takes the click
   }) : null;
 
   const updateStatusAndProps = () => fillPanels({ doc, scene, draft: currentDraft, selectedIds, activeTool, params, v2, statusLabel, warnBox, propsBox });
@@ -572,7 +572,7 @@ export function create(container, opts = {}) {
     getTheme: () => themeTokens(theme.palette, theme.overlay),
     // Features "selection", "grips", "modify" (ADR 0043 Errata 2), with `selection: true`.
     ...(feature ? {
-      ...feature.hostApi(redraw, (clientX, clientY) => canvasCoords({ clientX, clientY })), // + Errata 7: pickfilter, query
+      ...feature.hostApi(redraw, (clientX, clientY) => canvasCoords({ clientX, clientY })), // + Errata 7: pickfilter, query; Errata 8: tint
       cycle,
       removeVertex: (grip) => feature.removeVertex(grip).then((res) => { redraw(); return res; }),
     } : {}),

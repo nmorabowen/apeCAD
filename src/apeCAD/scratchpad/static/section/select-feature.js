@@ -6,7 +6,7 @@
 // and never echo. The modify commands and a grip's Stretch are `modify.js`'s; the paint is
 // `select-paint.js`'s. Every hook here is one call from `apecad-section.js`. No DOM access.
 //
-// ctx: {scene(), view, unit, params, selectedIds, emit(type, payload), tell(text, level, code),
+// ctx: {scene(), view, unit, params, selectedIds, emit(type, payload), tell(text, level, code), overlayActive(),
 //       confirm, commit(ops, label), begin(tool), end(ended), tool(), pts(), idle(), snap()}
 // Feature "annotations" (ADR 0043 Errata 3) rides on it: the Construction layer's commands
 // (`annotate-session.js`) are owned here as the modify commands are.
@@ -16,6 +16,8 @@ import { createModify, isModify, MODIFY_NAMES, MODIFY_TOOLS } from "./modify.js"
 import { paintSelection } from "./select-paint.js";
 import { createSelectSession } from "./select-session.js";
 import { queryAnswer, queryFields } from "./select-query.js";
+import { createTint } from "./tint-feature.js";
+import { paintTint } from "./tint-paint.js";
 
 export { ANNOTATE_TOOLS, isAnnotate, isModify, MODIFY_NAMES, MODIFY_TOOLS };
 
@@ -40,6 +42,8 @@ export function createSelectFeature(ctx) {
   });
   const ann = createAnnotate({ scene: ctx.scene, view: ctx.view, get unit() { return ctx.unit; }, pts: ctx.pts, commit: ctx.commit, tell: ctx.tell, end: ctx.end, tool: ctx.tool, snap: ctx.snap });
   const mine = () => isAnnotate(ctx.tool());
+  // Feature "tint" (Errata 8): colour by material name; a shown results overlay suspends it.
+  const tint = createTint({ scene: ctx.scene, suspended: () => ctx.overlayActive?.() === true });
 
   return {
     sel, modify,
@@ -84,10 +88,12 @@ export function createSelectFeature(ctx) {
     nounVerb: (name) => modify.nounVerb(name, ctx.params),
     hot: () => modify.hot(),
     paint(c2d, { palette, sp, cursor }) {
+      if (tint.active()) paintTint(c2d, ctx.view, tint.match(), tint.groups(), palette);
       paintSelection(c2d, ctx.view, { scene: ctx.scene(), sel, hot: modify.hot(), preview: modify.preview(cursor), pick: sel.pick(), sp, palette });
     },
     // The API 5 methods a host calls; `redraw` after a change, `toCanvas(clientX, clientY)`.
     // Features "pickfilter" and "query" (Errata 7): the filter is view state; a query reads.
+    // Feature "tint" (Errata 8): view state too, `tint-feature.js`.
     hostApi(redraw, toCanvas) {
       const after = (out) => { redraw(); return out; };
       return {
@@ -98,6 +104,8 @@ export function createSelectFeature(ctx) {
         setPickFilter: (classes) => after(sel.setFilter(classes)),
         query: (where) => queryAnswer(ctx.scene(), where),
         queryFields: (kind) => queryFields(ctx.scene(), kind),
+        setTint: (spec) => after(tint.set(spec)),
+        getTint: () => tint.get(),
         pickAt(clientX, clientY, opts = {}) {
           if (clientX === null || clientX === undefined) return after(sel.pickAt(null));
           if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) throw new Error("APECADSection.pickAt: expected clientX and clientY numbers, or null to clear");

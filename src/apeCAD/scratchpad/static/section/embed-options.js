@@ -14,8 +14,8 @@ export { LENGTH_UNITS, lengthText };
 // (`annotations`, ADR 0043 Errata 3) `API_VERSION` is 5. A host checks for the feature it calls.
 // "selection", "grips", "modify" (Errata 2) and the annotation commands are on with `create`'s
 // `selection: true`; the Construction layer is drawn whenever the document holds annotations.
-// "pickfilter" and "query" (Errata 7) are on with `selection: true` too.
-export const API_FEATURES = Object.freeze(["engine", "theme", "osnap", "selection", "grips", "modify", "annotations", "pickfilter", "query"]);
+// "pickfilter" and "query" (Errata 7) are on with `selection: true` too, as is "tint" (Errata 8).
+export const API_FEATURES = Object.freeze(["engine", "theme", "osnap", "selection", "grips", "modify", "annotations", "pickfilter", "query", "tint"]);
 
 const show = (value) => {
   try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }

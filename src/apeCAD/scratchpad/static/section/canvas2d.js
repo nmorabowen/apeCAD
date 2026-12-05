@@ -34,7 +34,9 @@ export const PALETTE = {
   crossing: "#2e7d32",
   warn: "#c64a1a",
   // C8b (RGc3 F7): the axes and origin glyph, in the render's annotation blue (ADR-004).
-  originGlyph: "#000077",
+  originGlyph: "#000077",  // Feature "tint" (ADR 0043 Errata 8): eight material swatches, ADR 0038 gated.
+  tint0: "#0072b2", tint1: "#b35c00", tint2: "#007d5c", tint3: "#a8508a",
+  tint4: "#5a4fcf", tint5: "#c0392b", tint6: "#00838f", tint7: "#6b7a00",
 };
 
 // The ADR 0031 roles an overlay colour may name (spec section-overlay "Colours"), at their
@@ -83,6 +85,8 @@ export const PALETTE_DARK = Object.freeze({
   crossing: "#66bb6a",
   warn: "#e2703a",
   originGlyph: "#8c9cf0",
+  tint0: "#56b4e9", tint1: "#e69f00", tint2: "#2fbf8f", tint3: "#e08fc4",
+  tint4: "#a99cff", tint5: "#ff7f5f", tint6: "#4dd0e1", tint7: "#c8cf3a",
 });
 
 export const OVERLAY_TOKENS_DARK = Object.freeze({
