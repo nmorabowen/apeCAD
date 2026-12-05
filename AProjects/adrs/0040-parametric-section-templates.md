@@ -787,3 +787,16 @@ warning (R4 2, R5 4, R7 7).
 
     A two-sided parity, with each lint warning on whatever its rule refuses, would be a
     change to 17.6, and the owner's to rule.
+
+## Errata (2026-12-04): a regular polygonal column by sides and width (Proposed (prototype))
+
+25. **`regular_polygon_column`, version 1.** `polygon_column` takes its outline as corner
+    coordinates, which a person cannot type in a form, so apeSection had stopped offering it.
+    This template takes what an engineer reads off a drawing: `sides` (3 to 32), `width`
+    across the flats, `center_mm` (default (0, 0)) and `rotation_deg` (default 0; at 0 the
+    bottom edge is horizontal). apeCAD places the ring (vertex k at -90 + 180 / sides +
+    360 k / sides + rotation degrees on the circumscribed circle, each coordinate rounded to
+    1e-9 mm) and expands it as `polygon_column` version 1 does; a refusal of that ring is a
+    refusal of `width`. Holes are taken from version 1, as offsets from `center_mm`.
+    Additive: a new template and its frozen log (`regular_polygon_column@v1`); no existing
+    template, version or log changes. Tests: `tests/test_section_template_regular_polygon.py`.

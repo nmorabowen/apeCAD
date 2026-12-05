@@ -27,6 +27,7 @@ from apeCAD.section.templates import (
     polygon_column,
     rect_column,
     rect_hollow,
+    regular_polygon_column,
     t_beam,
 )
 from apeCAD.section.templates.holes import MAX_HOLE_VERTICES, MAX_HOLES, CircleHole, RingHole
@@ -90,6 +91,11 @@ class _CftRoundV2(cft_round.CftRoundParams):
 
 @dataclass(frozen=True)
 class _CftRectV2(cft_rect.CftRectParams):
+    holes: tuple[CircleHole | RingHole, ...] = ()
+
+
+@dataclass(frozen=True)
+class _RegularPolygonColumnV1(regular_polygon_column.RegularPolygonColumnParams):
     holes: tuple[CircleHole | RingHole, ...] = ()
 
 
@@ -266,6 +272,33 @@ _ROWS = (
             "holes": _HOLES_CORE,
         },
         {"material": "C50", "steel_material": "S355", "b": 300, "h": 500, "t": 12},
+    ),
+    _Row(
+        regular_polygon_column.TEMPLATE,
+        "A regular polygonal tied column by its number of sides and its width across the "
+        "flats: the ring, its cover guide, bars along every edge of the inset ring and one hull "
+        "hoop. Version 1 takes holes.",
+        _RegularPolygonColumnV1,
+        {
+            "material": _MATERIAL,
+            "bar_material": _BAR_MATERIAL,
+            "center_mm": "Centre of the polygon, [x, y] in mm.",
+            "sides": f"Number of sides, {regular_polygon_column.MIN_SIDES} to "
+            f"{regular_polygon_column.MAX_SIDES}.",
+            "width": "Width across the flats, in mm.",
+            "rotation_deg": "Rotation counter-clockwise, in degrees; at 0 the bottom edge is "
+            "horizontal.",
+            "cover": _COVER,
+            "bar": f"Bar, {_BARS}.",
+            "spacing_max": _SPACING_MAX,
+            "tie": _TIE,
+            "tie_spacing": _TIE_SPACING,
+            "holes": _HOLES_CENTRED,
+        },
+        {
+            "material": "C30", "sides": 8, "width": 600, "cover": 40, "bar": "Ø20",
+            "spacing_max": 150, "tie": "Ø10", "tie_spacing": 100,
+        },
     ),
 )  # fmt: skip
 
