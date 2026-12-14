@@ -113,7 +113,9 @@ def test_a_refused_transaction_changes_nothing_and_names_the_op() -> None:
     doc = rect_boundary_hoops()
     before = doc.to_json()
     with pytest.raises(DocumentError) as caught:
-        catalog.apply_all(doc, [_EDIT[0], {"op": "SetBarSize", "entity_ids": [99999], "designation": "Ø20"}])
+        catalog.apply_all(
+            doc, [_EDIT[0], {"op": "SetBarSize", "entity_ids": [99999], "designation": "Ø20"}]
+        )
     assert caught.value.op_index == 1
     assert doc.to_json() == before
 
@@ -122,7 +124,10 @@ def test_malformed_transaction_keys_are_refused_by_name() -> None:
     for entry, word in (
         ({"op": "AddBar", "x_mm": 0, "y_mm": 0, "designation": "Ø16", "txn": 0}, "positive"),
         ({"op": "AddBar", "x_mm": 0, "y_mm": 0, "designation": "Ø16", "txn_label": "x"}, "without"),
-        ({"op": "AddBar", "x_mm": 0, "y_mm": 0, "designation": "Ø16", "txn": 1, "txn_label": 3}, "string"),
+        (
+            {"op": "AddBar", "x_mm": 0, "y_mm": 0, "designation": "Ø16", "txn": 1, "txn_label": 3},
+            "string",
+        ),
     ):
         with pytest.raises(DocumentError, match=word):
             Document.from_dict({"schema": "apeCAD.document.v1", "units": "mm", "ops": [entry]})
@@ -137,7 +142,13 @@ def _state(doc: Document) -> Json:
 
 def test_transport_v2_applies_ops_as_one_transaction_and_undo_moves_it() -> None:
     base = rect_boundary_hoops()
-    request: Json = {"transport_version": 2, "action": "apply", "ops": _EDIT, "label": "Edit", **_state(base)}
+    request: Json = {
+        "transport_version": 2,
+        "action": "apply",
+        "ops": _EDIT,
+        "label": "Edit",
+        **_state(base),
+    }
     frozen = copy.deepcopy(request)
     applied = handle(request)
     assert request == frozen  # never mutated
@@ -145,16 +156,37 @@ def test_transport_v2_applies_ops_as_one_transaction_and_undo_moves_it() -> None
     created = cast(list[object], applied["created_ids"])
     assert isinstance(created[0], int) and created[1:] == [None, None]
     assert applied["created_id"] is None  # the last op's
-    undone = handle({"transport_version": 2, "action": "undo", "document": applied["document"], "redo": applied["redo"]})
+    undone = handle(
+        {
+            "transport_version": 2,
+            "action": "undo",
+            "document": applied["document"],
+            "redo": applied["redo"],
+        }
+    )
     assert undone["document"] == base.to_dict()
     assert len(cast(list[object], undone["redo"])) == 3
-    redone = handle({"transport_version": 2, "action": "redo", "document": undone["document"], "redo": undone["redo"]})
+    redone = handle(
+        {
+            "transport_version": 2,
+            "action": "redo",
+            "document": undone["document"],
+            "redo": undone["redo"],
+        }
+    )
     assert redone["document"] == applied["document"] and redone["redo"] == []
 
 
 def test_transport_v2_refusals_name_the_op_and_the_version() -> None:
     base = rect_boundary_hoops()
-    bad = handle({"transport_version": 2, "action": "apply", "ops": [_EDIT[0], {"op": "Nope"}], **_state(base)})
+    bad = handle(
+        {
+            "transport_version": 2,
+            "action": "apply",
+            "ops": [_EDIT[0], {"op": "Nope"}],
+            **_state(base),
+        }
+    )
     assert bad["ok"] is False and bad["transport_version"] == 2
     assert cast(Json, bad["error"])["op_index"] == 1
     for extra in ({"ops": _EDIT, "op": _EDIT[0]}, {"ops": []}, {"ops": _EDIT, "label": 3}):
@@ -162,32 +194,50 @@ def test_transport_v2_refusals_name_the_op_and_the_version() -> None:
         assert refused["ok"] is False and cast(Json, refused["error"])["code"] == "INVALID_ARGUMENT"
     # v1 knows neither key.
     v1 = handle({"transport_version": 1, "action": "apply", "ops": _EDIT, **_state(base)})
-    assert v1["transport_version"] == 1 and "unknown request keys" in cast(Json, v1["error"])["message"]
+    assert (
+        v1["transport_version"] == 1
+        and "unknown request keys" in cast(Json, v1["error"])["message"]
+    )
 
 
 def test_max_ops_counts_leaf_ops() -> None:
     doc = Document()
     doc.apply_all([AddBar(float(i), 0.0, "Ø16") for i in range(MAX_OPS - 1)])
-    ops = [{"op": "AddBar", "x_mm": 5000.0 + i, "y_mm": 0.0, "designation": "Ø16"} for i in range(2)]
+    ops = [
+        {"op": "AddBar", "x_mm": 5000.0 + i, "y_mm": 0.0, "designation": "Ø16"} for i in range(2)
+    ]
     refused = handle({"transport_version": 2, "action": "apply", "ops": ops, **_state(doc)})
     assert cast(Json, refused["error"])["code"] == "TOO_LARGE"
     fits = handle({"transport_version": 2, "action": "apply", "ops": ops[:1], **_state(doc)})
-    assert fits["ok"] is True and len(cast(list[object], cast(Json, fits["document"])["ops"])) == MAX_OPS
+    assert (
+        fits["ok"] is True
+        and len(cast(list[object], cast(Json, fits["document"])["ops"])) == MAX_OPS
+    )
 
 
 def test_v1_answers_are_unchanged_on_untagged_logs() -> None:
     """A v1 request on a log without transactions answers exactly as a plain replay would."""
     base = rect_boundary_hoops()
-    single = handle({"transport_version": 1, "action": "apply", "op": _EDIT[0], "document": base.to_dict(), "redo": []})
+    single = handle(
+        {
+            "transport_version": 1,
+            "action": "apply",
+            "op": _EDIT[0],
+            "document": base.to_dict(),
+            "redo": [],
+        }
+    )
     plain = rect_boundary_hoops()
     catalog.apply(plain, *catalog.split_request(_EDIT[0]))
     assert single["document"] == plain.to_dict()
     assert "created_ids" not in single and "txn" not in json.dumps(single["document"])
-    undone = handle({"transport_version": 1, "action": "undo", "document": single["document"], "redo": []})
+    undone = handle(
+        {"transport_version": 1, "action": "undo", "document": single["document"], "redo": []}
+    )
     assert undone["document"] == base.to_dict() and undone["redo"] == [_ops_of(plain)[-1]]
 
 
-# --- SetTieBars and Delete keep_parts --------------------------------------------------------------
+# --- SetTieBars and Delete keep_parts ---
 
 
 def _ids(doc: Document) -> set[int]:
@@ -230,7 +280,9 @@ def test_delete_keep_parts_removes_only_what_was_picked() -> None:
     # Without keep_parts (ADR 0029 as accepted): the bars no other tie holds go with it.
     doc.apply(Delete((hoop.entity_id,)))
     gone = before - _ids(doc)
-    assert hoop.entity_id in gone and any(isinstance(rect_boundary_hoops().entity(i), Bar) for i in gone)
+    assert hoop.entity_id in gone and any(
+        isinstance(rect_boundary_hoops().entity(i), Bar) for i in gone
+    )
     doc.undo()
     # A picked bar still takes what cannot exist without it: the hoop it is a corner of.
     bar = hoop.bar_ids[0]
@@ -241,25 +293,36 @@ def test_delete_keep_parts_removes_only_what_was_picked() -> None:
 
 def test_delete_keep_parts_codec_is_additive() -> None:
     assert op_to_dict(Delete((5,))) == {"op": "Delete", "entity_ids": [5]}
-    assert op_to_dict(Delete((5,), keep_parts=True)) == {"op": "Delete", "entity_ids": [5], "keep_parts": True}
+    assert op_to_dict(Delete((5,), keep_parts=True)) == {
+        "op": "Delete",
+        "entity_ids": [5],
+        "keep_parts": True,
+    }
     assert op_to_dict(SetTieBars(9, (2, 4))) == {"op": "SetTieBars", "tie_id": 9, "bar_ids": [2, 4]}
     doc = rect_boundary_hoops()
     applied = catalog.apply(doc, "Delete", {"entity_ids": [doc.hoops()[0].entity_id]})
     assert applied.op == {"op": "Delete", "entity_ids": [doc.ops()[-1].entity_ids[0]]}  # type: ignore[union-attr]
 
 
-# --- crosstie hook fields ------------------------------------------------------------------------------
+# --- crosstie hook fields ---
 
 
 def test_crosstie_hook_fields_round_trip_and_stay_out_of_old_logs() -> None:
     doc = rect_boundary_hoops()
     plain = doc.crossties()[0]
-    assert "hook_90_end" not in op_to_dict(doc.ops()[[type(o).__name__ for o in doc.ops()].index("AddCrosstie")])
+    assert "hook_90_end" not in op_to_dict(
+        doc.ops()[[type(o).__name__ for o in doc.ops()].index("AddCrosstie")]
+    )
     sha = _sha(doc)
     catalog.apply(
         doc,
         "SetTransverse",
-        {"entity_ids": [plain.entity_id], "hooks": "135-90", "hook_90_end": "A", "extension_90_mm": 80},
+        {
+            "entity_ids": [plain.entity_id],
+            "hooks": "135-90",
+            "hook_90_end": "A",
+            "extension_90_mm": 80,
+        },
     )
     tie = doc.entity(plain.entity_id)
     assert isinstance(tie, Crosstie) and (tie.hook_90_end, tie.extension_90_mm) == ("A", 80.0)
@@ -269,14 +332,24 @@ def test_crosstie_hook_fields_round_trip_and_stay_out_of_old_logs() -> None:
     assert replayed.entity(plain.entity_id) == tie
     catalog.apply(doc, "SetTransverse", {"entity_ids": [plain.entity_id], "hook_defaults": True})
     reset = doc.entity(plain.entity_id)
-    assert isinstance(reset, Crosstie) and reset.extension_90_mm is None and reset.hook_90_end == "A"
+    assert (
+        isinstance(reset, Crosstie) and reset.extension_90_mm is None and reset.hook_90_end == "A"
+    )
     created = catalog.apply(
         doc,
         "AddCrosstie",
-        {"bar_a_id": plain.bar_a_id, "bar_b_id": plain.bar_b_id, "designation": "Ø10", "spacing_mm": 100, "bend_diameter_mm": 50},
+        {
+            "bar_a_id": plain.bar_a_id,
+            "bar_b_id": plain.bar_b_id,
+            "designation": "Ø10",
+            "spacing_mm": 100,
+            "bend_diameter_mm": 50,
+        },
     )
     assert created.op["bend_diameter_mm"] == 50.0 and "hook_90_end" not in created.op
     with pytest.raises(DocumentError, match="hook_90_end"):
         catalog.apply(doc, "SetTransverse", {"entity_ids": [plain.entity_id], "hook_90_end": "C"})
     with pytest.raises(DocumentError, match="crosstie's"):
-        catalog.apply(doc, "SetTransverse", {"entity_ids": [doc.hoops()[0].entity_id], "bend_diameter_mm": 40})
+        catalog.apply(
+            doc, "SetTransverse", {"entity_ids": [doc.hoops()[0].entity_id], "bend_diameter_mm": 40}
+        )
